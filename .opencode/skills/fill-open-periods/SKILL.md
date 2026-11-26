@@ -146,6 +146,27 @@ git history, and submit each via the webuntis-cli CLI.
    `lessonDetailsUrl` from the `batch-set` output for browser verification.
    Add new subjects to `SUBJECT_REPO_MAP` when the user confirms the repo.
 
+## Korrektur eines einzelnen Eintrags (WP5 #33)
+
+Ist ein bereits eingetragener Text falsch, genügt EIN Befehl: den
+korrigierten Text in der Batch-JSON fixieren (oder eine Mini-Batch nur
+mit diesem Eintrag bauen) und mit `--nur` auf genau diese Periode
+filtern — die übrigen Einträge werden nicht angefasst:
+
+```bash
+.venv/bin/python -m webuntis_cli.cli offen eintragen \
+    --datei batch.json --nur <periodId> --ersetzen --ausfuehren
+```
+
+- `--nur` ist mehrfach angebbar (Komma-Liste erlaubt); eine periodId,
+  die nicht in der Batch-Datei liegt, ist ein Usage-Fehler.
+- `--ersetzen` ist das lesbare Synonym von `--force` (überschreibt den
+  vorhandenen Text).
+- Äquivalent einzeln: `lesson KLASSE/FACH lehrstoff eintragen …`.
+- Einen bestätigungsfähigen Batch erzeugt auch
+  `offen vorschlag --edit --ausgabe batch.json` (interaktiv, braucht
+  TTY) bzw. `offen vorschlag --tabelle` (druckbare Übersicht).
+
 ## Helper commands
 
 - `offen status --von ... --bis ...` — quick overview (by subject/class)

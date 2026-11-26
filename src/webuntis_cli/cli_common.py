@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
-from datetime import date
+from datetime import date, datetime
 
 from typing import TYPE_CHECKING, NoReturn
 
@@ -456,12 +457,21 @@ def _fetch_open_periods(args: argparse.Namespace):
     """Shared helper: create client, resolve schoolyear, fetch periods.
 
     --von/--bis optional (Schuljahr-Default via _resolve_von_bis).
+    WP7 (#33): --seit/--neu filtern den Arbeitsvorrat zusaetzlich
+    (Termin-Datum >= Filter-Datum; null/fehlende dtRange faellt durch).
     """
     c = _make_client(args)
     sy = c.resolve_schoolyear_id(override=args.school_year_id)
     start, end = _resolve_von_bis(args, c, sy)
     data = c.get_open_periods(start, end, school_year_id=sy)
-    return c, sy, data.get("periods", [])
+    periods = data.get("periods") or []
+    seit = _vorrat_starten(args)
+    if seit:
+        periods = [p for p in periods
+                   if (((((p or {}).get("period") or {})
+                         .get("dtRange") or {}).get("start") or "")[:10]
+                      >= seit)]
+    return c, sy, periods
 
 
 def _default_von_bis(c: Client, sy: int) -> tuple[str, str]:
@@ -507,6 +517,69 @@ def _no_open_periods(args: argparse.Namespace) -> int:
     """
     print("[]" if args.json else "(keine offenen Perioden)")
     return 0
+
+
+def _anzeige(v) -> str:
+    """WP7 (#33): null-feste Textanzeige — None/'' als „—“.
+
+    WebUntis liefert Felder auch als JSON `null`, nicht nur als
+    fehlenden Key (PITFALLS: `dict.get(k, default)` greift nur bei
+    fehlendem Key). Textausgaben zeigen dafür einen Gedankenstrich;
+    JSON-Ausgaben bleiben unberührt (`null` bleibt `null`).
+    """
+    return "—" if v is None or v == "" else str(v)
+
+
+def _watermark_path() -> str:
+    """Datei der --neu-Watermark (letzter Arbeitsvorrat-Lauf, WP7)."""
+    from pathlib import Path
+    base = os.environ.get("XDG_CONFIG_HOME") \
+        or os.path.join(os.path.expanduser("~"), ".config")
+    return str(Path(base) / "webuntis-cli" / "offen-seit.json")
+
+
+def _read_watermark() -> str | None:
+    """Gespeicherten Watermark-Timestamp lesen (None bei Fehlen/Korrektur)."""
+    try:
+        with open(_watermark_path(), encoding="utf-8") as fh:
+            ts = (json.load(fh) or {}).get("lastRun")
+        return ts if isinstance(ts, str) and ts else None
+    except Exception:
+        return None
+
+
+def _write_watermark(ts: str) -> None:
+    """Watermark-Timestamp persistieren (Verzeichnis bei Bedarf anlegen)."""
+    p = _watermark_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as fh:
+        json.dump({"lastRun": ts}, fh)
+
+
+def _vorrat_starten(args: argparse.Namespace) -> str | None:
+    """WP7 (#33): --seit/--neu für den Arbeitsvorrat auflösen.
+
+    Liefert das Filter-Datum (None = kein Filter): bei --seit das
+    gegebene Datum, bei --neu das Datum der Watermark des letzten
+    Laufs. Watermark-Semantik ist die TERMINDATUMS-Ebene (Termin-Datum
+    >= Watermark-Datum) — derselbe Tag bleibt sichtbar, verpasste
+    Lücken bleiben damit eine Obermenge. --neu setzt die Watermark
+    zu Beginn des Laufs auf den Lauf-Zeitpunkt; ohne vorhandene
+    Watermark filtert --neu nicht (Hinweis auf stderr). --seit und
+    --neu schließen sich aus.
+    """
+    seit = getattr(args, "seit", None)
+    if not getattr(args, "neu", False):
+        return seit
+    if seit:
+        usage_error(args, "--seit und --neu schließen sich aus")
+    ts = _read_watermark()
+    if not ts:
+        print("keine Watermark — --neu zeigt alle Perioden", file=sys.stderr)
+    else:
+        seit = ts[:10]
+    _write_watermark(datetime.now().isoformat(timespec="seconds"))
+    return seit
 
 
 def _read_text_arg(args: argparse.Namespace) -> str:
@@ -752,6 +825,56 @@ def _submit_topic_entries(c, sy: int, items: list[dict],
             print(f"[eintragen] periodId {item.period_id}: PUT ok "
                   f"({len(entry['updated'])} topic(s))", file=sys.stderr)
             _verify_partners(c, sy, item, entry, None, delay)
+        results.append(entry)
+    return results
+
+
+def _verifiziere_perioden(c, sy: int, periods: list[dict]):
+    """WP7 (#33): "wirklich leer" vs. "hat Text" je offener Periode.
+
+    Baustein von `offen verifizieren` und `offen abschliessen`: je
+    Periode ein GET lesson-topic. Null-fest über `_pt_for_period`/
+    `_pt_text` (periodTopics-Elemente und `topic` können JSON null
+    sein). Liefert (wirklich_leer, mit_text) als Summary-Listen.
+    """
+    wirklich_leer: list[dict] = []
+    mit_text: list[dict] = []
+    for p in periods:
+        per = p.get("period") or {}
+        pid = per.get("id")
+        summary = _period_summary(p)
+        try:
+            topic = c.get_lesson_topic(pid, school_year_id=sy)
+            text = _pt_text(_pt_for_period(
+                topic.get("periodTopics") or [], pid))
+            if text:
+                summary["topicText"] = text[:80]
+                mit_text.append(summary)
+            else:
+                summary["topicText"] = None
+                wirklich_leer.append(summary)
+        except Exception as e:
+            summary["error"] = str(e)
+            wirklich_leer.append(summary)
+    return wirklich_leer, mit_text
+
+
+def _pruefe_absenzen(c, pids: list, delay: float) -> list[dict]:
+    """WP7 (#33): Absenzen-Checks je Periode (Pause dazwischen).
+
+    Baustein von `offen pruefen` und `offen abschliessen` (statt der
+    Schleife zu kopieren).
+    """
+    results: list[dict] = []
+    for i, pid in enumerate(pids):
+        _sleep_between(i, delay)
+        entry: dict = {"periodId": pid}
+        try:
+            res = c.check_absences(pid)
+            entry["ok"] = res.get("success", False)
+        except Exception as e:
+            entry["ok"] = False
+            entry["error"] = str(e)
         results.append(entry)
     return results
 

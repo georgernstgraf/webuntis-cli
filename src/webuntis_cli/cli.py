@@ -53,6 +53,7 @@ from webuntis_cli.cli_lesson import (
     cmd_lesson_termine,
 )
 from webuntis_cli.cli_offen import (
+    cmd_offen_abschliessen,
     cmd_offen_eintragen,
     cmd_offen_festtexte,
     cmd_offen_liste,
@@ -96,6 +97,16 @@ def _add_von_bis(sp, required=True, schuljahr_default=False):
 def _add_json(sp):
     sp.add_argument("--json", action="store_true",
                     help="strukturierte JSON-Ausgabe (für Weiterverarbeitung)")
+
+
+def _add_vorrat(sp):
+    """WP7 (#33): Arbeitsvorrat-Filter --seit/--neu (offen-Unterbefehle)."""
+    sp.add_argument("--seit", dest="seit", type=_date_arg, default=None,
+                    help="nur Perioden mit Termin ab Datum (JJJJ-MM-TT)")
+    sp.add_argument("--neu", dest="neu", action="store_true",
+                    help="nur Perioden ab dem Datum des letzten Laufs "
+                         "(Watermark in ~/.config/webuntis-cli/"
+                         "offen-seit.json; schließt sich mit --seit aus)")
 
 
 _LESSON_VALUE_OPTS = frozenset({
@@ -584,26 +595,31 @@ def main() -> int:
         "offen", help="Arbeitsvorrat: offene Perioden (Lehrstoff/Absenzen)",
         description="Offene Perioden schulden noch Lehrstoff oder "
                     "Absenzenprüfung. Arbeitsvorrat im Schuljahr-Default "
-                    "(Schuljahr-Start bis heute, einengbar per --von/--bis): "
-                    "auflisten, Überblick, verifizieren, Vorschläge aus Git "
-                    "bauen, bestätigte Texte eintragen, Festtexte füllen, "
-                    "Absenzen prüfen.",
+                    "(Schuljahr-Start bis heute, einengbar per --von/--bis, "
+                    "--seit/--neu): auflisten, Überblick, verifizieren, "
+                    "Vorschläge aus Git bauen, bestätigte Texte eintragen, "
+                    "Festtexte füllen, Absenzen prüfen, Lauf abschliessen.",
         epilog="Beispiele:\n"
                "  wu offen status --von 2026-09-01 --bis 2026-09-30\n"
                "  wu offen vorschlag --von 2026-09-01 --bis 2026-09-30 > vorschlag.json\n"
+               "  wu offen vorschlag --edit --ausgabe batch.json\n"
                "  wu offen eintragen --datei batch.json\n"
+               "  wu offen eintragen --datei batch.json --nur 12345 --ersetzen --ausfuehren\n"
+               "  wu offen abschliessen --datei batch.json --ausfuehren\n"
                "  wu offen pruefen --von 2026-09-01 --bis 2026-09-30",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     off_sub = off.add_subparsers(dest="sub", required=True)
     off_liste = off_sub.add_parser(
         "liste", help="offene Perioden im Zeitraum auflisten")
     _add_von_bis(off_liste, required=False, schuljahr_default=True)
+    _add_vorrat(off_liste)
     _add_json(off_liste)
     _add_school_year_arg(off_liste)
     off_liste.set_defaults(func=cmd_offen_liste)
     off_status = off_sub.add_parser(
         "status", help="Überblick: Zählung nach Fach und Klasse+Fach")
     _add_von_bis(off_status, required=False, schuljahr_default=True)
+    _add_vorrat(off_status)
     _add_json(off_status)
     _add_school_year_arg(off_status)
     off_status.set_defaults(func=cmd_offen_status)
@@ -613,6 +629,7 @@ def main() -> int:
         description="Trennt 'wirklich leer' (kein Text) von 'hat Text, nur "
                     "Absenzenprüfung fehlt' — je Termin ein API-Call.")
     _add_von_bis(off_verif, required=False, schuljahr_default=True)
+    _add_vorrat(off_verif)
     _add_json(off_verif)
     _add_school_year_arg(off_verif)
     off_verif.set_defaults(func=cmd_offen_verifizieren)
@@ -623,33 +640,49 @@ def main() -> int:
                     "Textquellen (README-Tabellen, Datumsordner, "
                     "Semesterplan, Stoffabgrenzungen, Commits) je Block "
                     "und gibt Vorschlag-JSON aus (blocks + skipped). "
-                    "Schreibt nichts. Texte prüfen/bestätigen, dann "
-                    "`offen eintragen --datei`.")
+                    "Schreibt nichts. Texte prüfen/bestätigen (--tabelle, "
+                    "--edit), dann `offen eintragen --datei`.")
     _add_von_bis(off_vorschlag, required=False, schuljahr_default=True)
-    _add_school_year_arg(off_vorschlag)
+    _add_vorrat(off_vorschlag)
     off_vorschlag.add_argument(
         "--alle-commits", dest="alle_commits", action="store_true",
         help="Debug: Relevanz-Filter aus, alle Commits roh im Vorschlag "
              "(Default: Grading-/Archiv-Commits sind ausgefiltert)")
+    off_vorschlag.add_argument(
+        "--tabelle", dest="tabelle", action="store_true",
+        help="deterministische Markdown-Tabelle statt JSON auf stdout "
+             "(zum Drucken/Abhaken)")
+    off_vorschlag.add_argument(
+        "--edit", dest="edit", action="store_true",
+        help="interaktiv je Block bestätigen ([Enter] übernehmen, s = "
+             "überspringen, eigener Text); schreibt die bestätigte "
+             "Batch-JSON in --ausgabe (schließt sich mit --tabelle aus)")
+    off_vorschlag.add_argument(
+        "--ausgabe", dest="ausgabe", default=None,
+        help="Zieldatei der bestätigten Batch-JSON (nur mit --edit)")
     off_vorschlag.set_defaults(func=cmd_offen_vorschlag)
     off_eintragen = off_sub.add_parser(
         "eintragen", help="bestätigte Lehrstoffe aus Datei eintragen (Write)",
         description="JSON-Datei [{periodId, topicId, text, classId, start, "
                     "end, date}, ...]: je Eintrag ein PUT (+Lesson-Details-URL). "
                     "--testlauf (Standard) zeigt nur; mit --ausfuehren wird "
-                    "geschrieben.")
+                    "geschrieben. --nur filtert auf einzelne Perioden "
+                    "(Einzelpfad zur Korrektur).")
     off_eintragen.add_argument("--datei", dest="datei", required=True,
                                help="bestätigte Batch-JSON-Datei")
     off_eintragen.add_argument("--pause", dest="pause", type=float,
                                default=1.0,
                                help="Sekunden zwischen PUTs (Standard 1.0, "
                                     "gegen IP-Rate-Limit)")
-    off_eintragen.add_argument("--force", dest="force", action="store_true",
-                               help="vorhandenen Lehrstoff-Text "
-                                    "überschreiben (ohne --force wird ein "
-                                    "Eintrag mit vorhandenem Text "
-                                    "übersprungen — Warnung + Diff auf "
-                                    "stderr)")
+    off_eintragen.add_argument(
+        "--force", "--ersetzen", dest="force", action="store_true",
+        help="vorhandenen Lehrstoff-Text überschreiben (lesbares Synonym: "
+             "--ersetzen; ohne --force/--ersetzen wird ein Eintrag mit "
+             "vorhandenem Text übersprungen — Warnung + Diff auf stderr)")
+    off_eintragen.add_argument(
+        "--nur", dest="nur", action="append", default=None,
+        help="nur diese periodId(s) aus der Batch-Datei (mehrfach "
+             "angebbar, Komma-Liste erlaubt) — Einzelpfad zur Korrektur")
     _add_testlauf(off_eintragen)
     _add_school_year_arg(off_eintragen)
     off_eintragen.set_defaults(func=cmd_offen_eintragen)
@@ -658,6 +691,7 @@ def main() -> int:
         description="Offene Perioden mit Festtext (SS/BESP) füllen. "
                     "--testlauf (Standard) zeigt nur.")
     _add_von_bis(off_fest, required=False, schuljahr_default=True)
+    _add_vorrat(off_fest)
     _add_json(off_fest)
     off_fest.add_argument("--pause", dest="pause", type=float, default=1.0,
                           help="Sekunden zwischen PUTs (Standard 1.0)")
@@ -673,11 +707,35 @@ def main() -> int:
     off_pruefen.add_argument("--datei", dest="datei", default=None,
                              help="JSON-Datei [{periodId}, ...] statt Zeitraum")
     _add_von_bis(off_pruefen, required=False, schuljahr_default=True)
+    _add_vorrat(off_pruefen)
     off_pruefen.add_argument("--pause", dest="pause", type=float, default=1.0,
                              help="Sekunden zwischen Calls (Standard 1.0)")
     _add_testlauf(off_pruefen)
     _add_school_year_arg(off_pruefen)
     off_pruefen.set_defaults(func=cmd_offen_pruefen)
+    off_absch = off_sub.add_parser(
+        "abschliessen",
+        help="Lauf-Abschluss: eintragen -> Absenzen pruefen -> verifizieren",
+        description="Führt den Arbeitsvorrat-Lauf in einem Befehl aus: "
+                    "Batch-Datei eintragen (wie `offen eintragen`), "
+                    "Absenzen der prüfbedürftigen Perioden prüfen (wie "
+                    "`offen pruefen`), danach verifizieren, welche offenen "
+                    "Perioden noch ohne Lehrstoff-Text sind (wie `offen "
+                    "verifizieren`). --testlauf (Standard) zeigt nur den "
+                    "Plan; mit --ausfuehren werden alle drei Schritte "
+                    "ausgeführt.")
+    off_absch.add_argument("--datei", dest="datei", required=True,
+                           help="bestätigte Batch-JSON-Datei")
+    off_absch.add_argument("--pause", dest="pause", type=float, default=1.0,
+                           help="Sekunden zwischen Calls (Standard 1.0)")
+    off_absch.add_argument(
+        "--force", "--ersetzen", dest="force", action="store_true",
+        help="vorhandenen Lehrstoff-Text überschreiben (Synonym --ersetzen)")
+    _add_von_bis(off_absch, required=False, schuljahr_default=True)
+    _add_vorrat(off_absch)
+    _add_testlauf(off_absch)
+    _add_school_year_arg(off_absch)
+    off_absch.set_defaults(func=cmd_offen_abschliessen)
 
     # -- raum --
     rau = sub.add_parser(

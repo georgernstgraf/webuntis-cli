@@ -13,14 +13,18 @@ from collections import Counter, defaultdict
 from datetime import date
 
 from webuntis_cli.cli_common import (
+    _anzeige,
     _fetch_open_periods,
     _make_client,
     _no_open_periods,
     _open_period_entries,
     _period_summary,
+    _pruefe_absenzen,
     _resolve_von_bis,
-    _sleep_between,
     _submit_topic_entries,
+    _verifiziere_perioden,
+    _vorrat_starten,
+    usage_error,
 )
 
 
@@ -30,6 +34,9 @@ def cmd_offen_liste(args: argparse.Namespace) -> int:
     sy = c.resolve_schoolyear_id(override=args.school_year_id)
     start, end = _resolve_von_bis(args, c, sy)
     entries = _open_period_entries(c, sy, start, end)
+    seit = _vorrat_starten(args)
+    if seit:
+        entries = [e for e in entries if (e.get("date") or "") >= seit]
     if not entries:
         return _no_open_periods(args)
     if args.json:
@@ -39,9 +46,9 @@ def cmd_offen_liste(args: argparse.Namespace) -> int:
         return 0
     for e in entries:
         print(
-            f"{e['periodId']:>10}  {e['date']}T{e['time']}  "
-            f"{e['class'] or '':8} {e['subject'] or '':8} "
-            f"topicId={e['topicId']}"
+            f"{_anzeige(e['periodId']):>10}  {e['date']}T{e['time']}  "
+            f"{_anzeige(e['class']):8} {_anzeige(e['subject']):8} "
+            f"topicId={_anzeige(e['topicId'])}"
         )
     return 0
 
@@ -59,7 +66,7 @@ def cmd_offen_status(args: argparse.Namespace) -> int:
     print(f"offene Perioden gesamt: {len(summaries)}")
     print("\n--- nach Fach ---")
     for subj, cnt in by_subject.most_common():
-        print(f"  {subj or '':8} {cnt}")
+        print(f"  {_anzeige(subj):8} {cnt}")
     combos: dict[tuple, int] = defaultdict(int)
     for s in summaries:
         combos[(s["class"], s["subject"])] += 1
@@ -67,7 +74,7 @@ def cmd_offen_status(args: argparse.Namespace) -> int:
     for (cls, subj), cnt in sorted(
             combos.items(),
             key=lambda kv: ((kv[0][0] or ""), (kv[0][1] or ""))):
-        print(f"  {cls or '':8} {subj or '':8} {cnt:3}")
+        print(f"  {_anzeige(cls):8} {_anzeige(subj):8} {cnt:3}")
     return 0
 
 
@@ -78,24 +85,7 @@ def cmd_offen_verifizieren(args: argparse.Namespace) -> int:
     if not periods:
         return _no_open_periods(args)
 
-    wirklich_leer: list[dict] = []
-    mit_text: list[dict] = []
-    for p in periods:
-        per = p.get("period", {})
-        pid = per.get("id")
-        summary = _period_summary(p)
-        try:
-            topic = c.get_lesson_topic(pid, school_year_id=sy)
-            pts = topic.get("periodTopics", [])
-            if pts and pts[0].get("topic") and pts[0]["topic"].get("text"):
-                summary["topicText"] = pts[0]["topic"]["text"][:80]
-                mit_text.append(summary)
-            else:
-                summary["topicText"] = None
-                wirklich_leer.append(summary)
-        except Exception as e:
-            summary["error"] = str(e)
-            wirklich_leer.append(summary)
+    wirklich_leer, mit_text = _verifiziere_perioden(c, sy, periods)
 
     if args.json:
         print(json.dumps({
@@ -110,15 +100,101 @@ def cmd_offen_verifizieren(args: argparse.Namespace) -> int:
     if wirklich_leer:
         print("\n--- wirklich leer ---")
         for s in wirklich_leer:
-            print(f"  {s['periodId']:>10} {s['class'] or '':6} "
-                  f"{s['subject'] or '':6} {s['date']}")
+            print(f"  {_anzeige(s['periodId']):>10} {_anzeige(s['class']):6} "
+                  f"{_anzeige(s['subject']):6} {_anzeige(s['date'])}")
     if mit_text:
         print(f"\n--- mit Text ({len(mit_text)}) — erste 5 ---")
         for s in mit_text[:5]:
-            print(f"  {s['periodId']:>10} {s['class'] or '':6} "
-                  f"{s['subject'] or '':6} {s['date']} "
-                  f"text={s.get('topicText', '')!r}")
+            print(f"  {_anzeige(s['periodId']):>10} {_anzeige(s['class']):6} "
+                  f"{_anzeige(s['subject']):6} {_anzeige(s['date'])} "
+                  f"text={_anzeige(s.get('topicText'))!r}")
     return 0
+
+
+def _is_interactive() -> bool:
+    """True, wenn stdin ein TTY ist (--edit-Non-interactive-Safety, WP5)."""
+    return sys.stdin.isatty()
+
+
+def _tabelle_text(blocks: list[dict], skipped: list[dict]) -> str:
+    """WP5 (#33): deterministische Markdown-Tabelle der Vorschlags-Blöcke.
+
+    Stdout bleibt tabellenrein (kein JSON-Mix); Zellen mit None/'' als
+    „—“ (`_anzeige`), `|` escapet, Zeilenumbrüche zu Leerzeichen,
+    Vorschlag auf 60 Zeichen gekürzt. skipped (kein Vorschlag) kommt
+    als eigene Tabelle dahinter.
+    """
+    def zelle(v) -> str:
+        return (_anzeige(v).replace("|", "\\|").replace("\n", " "))
+
+    def kurz(text, n: int = 60) -> str:
+        s = text or ""
+        return s if len(s) <= n else s[:n - 1] + "…"
+
+    lines = [
+        "| periodId | Datum | Klasse | Fach | Art | Quelle | Vorschlag |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for b in blocks:
+        lines.append(
+            f"| {b.get('periodId')} | {b.get('date')} "
+            f"| {zelle(b.get('class'))} | {zelle(b.get('subject'))} "
+            f"| {zelle(b.get('kind'))} | {zelle(b.get('source'))} "
+            f"| {zelle(kurz(b.get('proposedText')))} |"
+        )
+    if skipped:
+        lines.append("")
+        lines.append("Übersprungen (kein Vorschlag):")
+        lines.append("| periodId | Datum | Klasse | Fach | Grund |")
+        lines.append("|---|---|---|---|---|")
+        for b in skipped:
+            lines.append(
+                f"| {b.get('periodId')} | {b.get('date')} "
+                f"| {zelle(b.get('class'))} | {zelle(b.get('subject'))} "
+                f"| {zelle(kurz(b.get('warning'), 80))} |"
+            )
+    return "\n".join(lines)
+
+
+def _edit_blocks(blocks: list[dict]) -> list[dict]:
+    """WP5 (#33): interaktive Bestätigung je Block.
+
+    Je Block [Enter] = Vorschlag übernehmen, `s` = überspringen,
+    beliebige Eingabe = eigener Text. Liefert die bestätigten Einträge
+    im Batch-Format von `offen eintragen --datei`. Blöcke ohne
+    Vorschlag werden per [Enter] übersprungen (leerer Text bestätigt
+    nichts).
+    """
+    confirmed: list[dict] = []
+    total = len(blocks)
+    for i, b in enumerate(blocks, 1):
+        text = b.get("proposedText")
+        print(f"\n[{i}/{total}] {_anzeige(b.get('class'))} "
+              f"{_anzeige(b.get('subject'))} {b.get('date')} "
+              f"kind={b.get('kind')} quelle={b.get('source')} "
+              f"(periodId {b.get('periodId')})")
+        if text:
+            print(f"  Vorschlag: {text}")
+        else:
+            print("  Vorschlag: (keiner — Text eingeben oder überspringen)")
+        antwort = input(
+            "[Enter] übernehmen | s = überspringen | eigener Text: ").strip()
+        if antwort.lower() == "s":
+            continue
+        text_final = antwort or text
+        if not text_final:
+            continue
+        confirmed.append({
+            "periodId": b.get("periodId"),
+            "topicId": b.get("topicId"),
+            "text": text_final,
+            "classId": b.get("classId"),
+            "start": b.get("start"),
+            "end": b.get("end"),
+            "date": b.get("date"),
+            "blockPeriods": b.get("blockPeriods") or [],
+        })
+    return confirmed
 
 
 def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
@@ -164,6 +240,13 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
        Kandidat (auch für ADDITIONAL_PERIOD-Blöcke — deren Modulmarker,
        z. B. "Theorie", ist die erwartete Textquelle)
     7. sonst: dummy bzw. skipped
+
+    WP5 (#33): `--tabelle` gibt statt des JSON eine deterministische
+    Markdown-Tabelle aus (stdout tabellenrein); `--edit` bestätigt je
+    Block interaktiv ([Enter] übernehmen, `s` überspringen, eigener
+    Text) und schreibt die bestätigte Batch-JSON in `--ausgabe` —
+    keine Hand-JSON-Bastelei mehr. Ohne TTY bricht `--edit` mit
+    Usage-Fehler ab.
     """
     from webuntis_cli import quellen
     from webuntis_cli.client import (
@@ -179,6 +262,20 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
         get_commit_diff_by_name,
         get_commits_for_class,
     )
+
+    tabelle = getattr(args, "tabelle", False)
+    edit = getattr(args, "edit", False)
+    ausgabe = getattr(args, "ausgabe", None)
+    if tabelle and edit:
+        usage_error(args, "--tabelle und --edit schließen sich aus")
+    if edit and not ausgabe:
+        usage_error(args, "--edit braucht --ausgabe <pfad> (Zieldatei der "
+                          "bestätigten Batch-JSON)")
+    if ausgabe and not edit:
+        usage_error(args, "--ausgabe nur mit --edit")
+    if edit and not _is_interactive():
+        usage_error(args, "--edit ist interaktiv, aber stdin ist kein TTY "
+                          "— Batch-JSON stattdessen per Skill/Agent bauen")
 
     c, sy, periods = _fetch_open_periods(args)
     if not periods:
@@ -386,6 +483,25 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
 
     blocks_out.sort(key=lambda e: e.get("start") or "")
     skipped.sort(key=lambda e: e.get("start") or "")
+    if tabelle:
+        print(_tabelle_text(blocks_out, skipped))
+        print(f"\n{len(blocks_out)} Tages-Blöcke ({len(skipped)} "
+              "übersprungen) — bestätigen mit `offen vorschlag --edit "
+              "--ausgabe <pfad>`",
+              file=sys.stderr)
+        return 0
+    if edit:
+        alle = sorted(blocks_out + skipped,
+                      key=lambda e: e.get("start") or "")
+        confirmed = _edit_blocks(alle)
+        with open(ausgabe, "w", encoding="utf-8") as fh:
+            json.dump(confirmed, fh, indent=2, ensure_ascii=False)
+        print(f"\nBatch geschrieben: {ausgabe} "
+              f"({len(confirmed)} Einträge, "
+              f"{len(alle) - len(confirmed)} übersprungen) — "
+              "eintragen mit `offen eintragen --datei "
+              f"{ausgabe}`")
+        return 0
     output = {"blocks": blocks_out, "skipped": skipped}
     print(json.dumps(output, indent=2, ensure_ascii=False))
     print(
@@ -407,13 +523,38 @@ def cmd_offen_eintragen(args: argparse.Namespace) -> int:
 
     WP6 (#32): Overwrite-Schutz — steht hinter einer Periode schon ein
     anderer Lehrstoff-Text, wird der Eintrag übersprungen (Warnung +
-    Diff auf stderr); nur mit --force wird überschrieben. Nach jedem
-    PUT werden alle Block-Partner verifiziert (GET lesson-topic) und
-    fehlende Partner nachgezogen; das Receipt je Eintrag trägt
+    Diff auf stderr); nur mit --force überschrieben (--ersetzen ist
+    das lesbare Synonym, WP5 #33). Nach jedem PUT werden alle
+    Block-Partner verifiziert (GET lesson-topic) und fehlende Partner
+    nachgezogen; das Receipt je Eintrag trägt
     `verifiedPartners`/`retriedPartners` (sowie Logzeilen auf stderr).
+
+    WP5 (#33): `--nur <periodId>` (mehrfach angebbar, Komma-Liste
+    erlaubt) filtert die Batch-Datei auf genau diese Perioden — der
+    Einzelpfad zur Korrektur eines falschen Texts mit genau einem
+    Befehl, ohne die übrigen Einträge anzufassen.
     """
     from pathlib import Path
     items = json.loads(Path(args.datei).read_text(encoding="utf-8"))
+    nur_raw = getattr(args, "nur", None) or []
+    if nur_raw:
+        pids: list[int] = []
+        for chunk in nur_raw:
+            for part in str(chunk).split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                try:
+                    pids.append(int(part))
+                except ValueError:
+                    usage_error(args, f"--nur: ungültige periodId "
+                                      f"{part!r}")
+        nur_set = set(pids)
+        items = [it for it in items if it.get("periodId") in nur_set]
+        fehlen = sorted(nur_set - {it.get("periodId") for it in items})
+        if fehlen:
+            usage_error(args, f"--nur: periodId(s) nicht in Batch-Datei: "
+                              f"{fehlen}")
     if args.testlauf:
         print(json.dumps(items, indent=2, ensure_ascii=False))
         print(f"\nTESTLAUF: {len(items)} Eintrag/Einträge würden geschrieben "
@@ -464,8 +605,9 @@ def cmd_offen_festtexte(args: argparse.Namespace) -> int:
         else:
             print(f"{len(fixed_periods)} Festtext-Perioden (TESTLAUF):")
             for e in fixed_periods:
-                print(f"  {e['periodId']:>10} {e['class'] or '':6} "
-                      f"{e['subject'] or '':6} {e['date']} "
+                print(f"  {_anzeige(e['periodId']):>10} "
+                      f"{_anzeige(e['class']):6} "
+                      f"{_anzeige(e['subject']):6} {_anzeige(e['date'])} "
                       f"text={e['text']!r}")
             print("Eintragen mit --ausfuehren.", file=sys.stderr)
         return 0
@@ -479,8 +621,10 @@ def cmd_offen_festtexte(args: argparse.Namespace) -> int:
         for r in results:
             e = by_period.get(r.get("periodId"), {})
             status = "ok" if r.get("ok") else f"FEHLER: {r.get('error', '?')}"
-            print(f"  {r.get('periodId'):>10} {e.get('class') or '':6} "
-                  f"{e.get('subject') or '':6} {e.get('date') or ''} "
+            print(f"  {_anzeige(r.get('periodId')):>10} "
+                  f"{_anzeige(e.get('class')):6} "
+                  f"{_anzeige(e.get('subject')):6} "
+                  f"{_anzeige(e.get('date'))} "
                   f"{status}")
     print(f"\n{ok}/{len(results)} Festtext-Perioden eingetragen",
           file=sys.stderr)
@@ -514,18 +658,58 @@ def cmd_offen_pruefen(args: argparse.Namespace) -> int:
         return 0
     if c is None:
         c = _make_client(args)
-    results: list[dict] = []
-    for i, pid in enumerate(pids):
-        _sleep_between(i, args.pause)
-        entry: dict = {"periodId": pid}
-        try:
-            res = c.check_absences(pid)
-            entry["ok"] = res.get("success", False)
-        except Exception as e:
-            entry["ok"] = False
-            entry["error"] = str(e)
-        results.append(entry)
+    results = _pruefe_absenzen(c, pids, args.pause)
     print(json.dumps(results, indent=2, ensure_ascii=False))
     ok = sum(1 for r in results if r.get("ok"))
     print(f"\n{ok}/{len(results)} Absenzen geprüft", file=sys.stderr)
     return 0 if ok == len(results) else 1
+
+
+def cmd_offen_abschliessen(args: argparse.Namespace) -> int:
+    """Lauf-Abschluss in einem Befehl (WP7 #33): Batch eintragen →
+    Absenzen prüfen → verifizieren.
+
+    Nutzt die bestehenden Bausteine (`_submit_topic_entries`,
+    `_pruefe_absenzen`, `_verifiziere_perioden`) statt sie zu
+    kopieren. --testlauf (Standard) zeigt nur den Plan (Batch +
+    prüfbedürftige Perioden, ohne zu schreiben — die Verifikations-
+    Calls bleiben aus); mit --ausfuehren werden alle drei Schritte
+    ausgeführt und die Receipts in einem JSON zusammengefasst
+    (`eingetragen`, `absenzen`, `offenLeer`, `offenMitText`).
+    Exit 0, wenn alle Einträge und alle Absenzenprüfungen ok sind.
+    """
+    from pathlib import Path
+    items = json.loads(Path(args.datei).read_text(encoding="utf-8"))
+    c, sy, periods = _fetch_open_periods(args)
+    need = [p for p in periods if p.get("absCheckNeeded")]
+    pids = [(p.get("period") or {}).get("id") for p in need]
+    if args.testlauf:
+        print(json.dumps({
+            "testlauf": True,
+            "batch": items,
+            "pruefbeduerftig": [{"periodId": p} for p in pids],
+        }, indent=2, ensure_ascii=False))
+        print(f"\nTESTLAUF: {len(items)} Eintrag/Einträge schreiben, "
+              f"{len(pids)} Absenzenprüfung(en), danach verifizieren — "
+              "mit --ausfuehren ausführen.", file=sys.stderr)
+        return 0
+    submitted = _submit_topic_entries(
+        c, sy, items, delay=args.pause, url_fields=True,
+        verify=True, force=getattr(args, "force", False))
+    absenzen = _pruefe_absenzen(c, pids, args.pause)
+    _, sy2, periods2 = _fetch_open_periods(args)
+    leer, mit_text = _verifiziere_perioden(c, sy2, periods2)
+    print(json.dumps({
+        "eingetragen": submitted,
+        "absenzen": absenzen,
+        "offenLeer": leer,
+        "offenMitText": len(mit_text),
+    }, indent=2, ensure_ascii=False))
+    ok_sub = all(r.get("ok") for r in submitted)
+    ok_abs = all(r.get("ok") for r in absenzen)
+    print(f"\nabschliessen: {sum(1 for r in submitted if r.get('ok'))}"
+          f"/{len(submitted)} eingetragen, "
+          f"{sum(1 for r in absenzen if r.get('ok'))}/{len(absenzen)} "
+          f"Absenzen geprüft, {len(leer)} offene Perioden ohne Text",
+          file=sys.stderr)
+    return 0 if (ok_sub and ok_abs) else 1

@@ -451,8 +451,9 @@ Absenzen der EIGENEN Lessons der Klasse (je Lesson ein Matrix-Call, mit
 gedrosselt, Standard 1.0 s). Impliziert
 .B \-\-details.
 .SS offen \- Arbeitsvorrat offener Perioden
-.BI "wu offen " "liste | status | verifizieren | vorschlag | eintragen | festtexte | pruefen"
+.BI "wu offen " "liste | status | verifizieren | vorschlag | eintragen | festtexte | pruefen | abschliessen"
 .RI [ "\-\-von " START " \-\-bis " ENDE ]
+.RI [ "\-\-seit " DATUM " | \-\-neu" ]
 .PP
 Offene Perioden schulden noch Lehrstoff oder Absenzenprüfung.
 Erledigte Lessons fehlen in dieser Sicht (nur offene Stati); die
@@ -465,6 +466,30 @@ gilt der Schuljahr-Default: Schuljahr-Start bis heute (aus
 die UI-Ansicht endet ebenfalls bei heute \(em Zukunft ist nie offen).
 Halb angegeben (nur eines) ist ein Usage-Fehler; der Default wird nach
 stderr gemeldet.
+.PP
+Arbeitsvorrat-Filter (WP7, alle Unterbefehle mit Zeitraum; in
+.BR "eintragen" /
+.BR "pruefen" /
+.B abschliessen
+nur im Zeitraum-Pfad, nicht im
+.BR \-\-datei -Pfad):
+.TP
+.B \-\-seit \fIDATUM
+Nur Perioden mit Termin-Datum ab Datum (JJJJ-MM-TT).
+.TP
+.B \-\-neu
+Nur Perioden mit Termin-Datum ab dem Datum des letzten Laufs
+(Watermark in
+.IR ~/.config/webuntis-cli/offen-seit.json ;
+wird bei jedem
+.B \-\-neu
+-Lauf gesetzt \(em derselbe Tag bleibt sichtbar, damit gehen keine
+Luecken verloren). Ohne vorhandene Watermark werden alle Perioden
+gezeigt (Hinweis auf stderr).
+.B \-\-seit
+und
+.B \-\-neu
+schliessen sich aus.
 .TP
 .B liste
 Offene Perioden im Zeitraum auflisten.
@@ -555,6 +580,30 @@ Modulmarker aus
 ist dort die erwartete Textquelle);
 .I source
 beschreibt weiterhin die Textquelle.
+Bestaetigung ohne Hand-JSON-Bastelei (WP5): mit
+.B \-\-tabelle
+gibt der Befehl statt des JSON eine deterministische Markdown-Tabelle
+auf stdout aus (periodId, Datum, Klasse, Fach, Art, Quelle, Vorschlag
+gekuerzt; Null-Felder als \(dq\(em\(dq; skippte Bloecke als eigene
+Tabelle mit Grund) \(em stdout bleibt tabellenrein, die Zaehlung
+kommt auf stderr. Mit
+.B \-\-edit
+bestaetigt man je Block interaktiv ([Enter] Vorschlag uebernehmen,
+.B s
+ueberspringen, beliebige Eingabe = eigener Text); die bestaetigte
+Batch-JSON im
+.B "offen eintragen \-\-datei"
+-Format wird in
+.B \-\-ausgabe \fIPFAD
+geschrieben (Pflicht bei
+.BR \-\-edit ,
+nur dort erlaubt). Ohne TTY bricht
+.B \-\-edit
+mit Usage-Fehler ab;
+.B \-\-tabelle
+und
+.B \-\-edit
+schliessen sich aus.
 .TP
 .B \-\-alle-commits
 Debug: Relevanz-Filter deaktivieren \(em alle Commits roh im Vorschlag
@@ -605,7 +654,14 @@ per GET lesson-topic verifiziert und fehlende Partner nachgezogen
 .IR skipped ", " unchanged ", " overwritten ", "
 .IR verifiedPartners ", " retriedPartners )
 meldet Verifikation und Nachzuege, dazu eine Logzeile je Aktion auf
-stderr.
+stderr. Mit
+.B \-\-nur \fIPERIODID
+(mehrfach angebbar, Komma-Liste erlaubt) wird die Batch-Datei auf
+genau diese Perioden gefiltert \(em der Einzelpfad zur Korrektur
+eines falschen Texts mit genau einem Befehl, ohne die uebrigen
+Eintraege anzufassen:
+.B "offen eintragen \-\-datei batch.json \-\-nur <periodId> \-\-ersetzen \-\-ausfuehren" .
+Ist eine gewaehlte periodId nicht in der Batch-Datei: Usage-Fehler.
 .TP
 .B \-\-force
 Vorhandenen Lehrstoff-Text bei
@@ -613,6 +669,10 @@ Vorhandenen Lehrstoff-Text bei
 ueberschreiben (ohne
 .B \-\-force
 wird der Eintrag uebersprungen \(em Warnung + Diff auf stderr).
+.TP
+.B \-\-ersetzen
+Lesbares Synonym fuer
+.BR \-\-force .
 .TP
 .B festtexte
 Offene Perioden mit Festtext fuellen (Faecher SS \(em Sprechstunde, BESP
@@ -633,6 +693,27 @@ ohne: alle pruefbeduerftigen Perioden in
 (Standard) zeigt nur,
 .B \-\-ausfuehren
 prueft.
+.TP
+.B abschliessen
+Lauf-Abschluss in einem Befehl (WP7): Batch-Datei eintragen (wie
+.BR "offen eintragen" ),
+Absenzen der pruefbeduerftigen Perioden pruefen (wie
+.BR "offen pruefen" )
+und danach verifizieren, welche offenen Perioden noch ohne
+Lehrstoff-Text sind (wie
+.BR "offen verifizieren" ).
+Benoetigt
+.BR \-\-datei ;
+nutzt die Zeitraum-/Arbeitsvorrat-Filter
+.BR \-\-von /\-\-bis /\-\-seit /\-\-neu .
+.B \-\-testlauf
+(Standard) zeigt nur den Plan (Batch + pruefbeduerftige Perioden,
+kein Write und keine Verifikations-Calls),
+.B \-\-ausfuehren
+fuehrt alle drei Schritte aus und fasst die Receipts in einem JSON
+zusammen
+.RI ( "eingetragen" ", " absenzen ", " offenLeer ", " offenMitText ).
+Exit 0, wenn alle Eintraege und alle Absenzenpruefungen ok sind.
 .SS lehrer \- alles zu einem Lehrer
 .BI "wu lehrer " NAME
 .RI [ OPTIONEN ]
@@ -760,8 +841,12 @@ impliziert
 .EX
 wu offen status --von 2026-09-01 --bis 2026-09-30
 wu offen vorschlag --von 2026-09-01 --bis 2026-09-30 > vorschlag.json
-# Texte in vorschlag.json pruefen/bestaetigen, dann:
+# oder bestaetigen ohne Hand-JSON: wu offen vorschlag --edit --ausgabe batch.json
 wu offen eintragen --datei batch.json --pause 1.0 --ausfuehren
+# falscher Text? mit genau einem Befehl korrigieren:
+wu offen eintragen --datei batch.json --nur <periodId> --ersetzen --ausfuehren
+# oder alles in einem Lauf:
+wu offen abschliessen --datei batch.json --ausfuehren
 .EE
 .PP
 Fuer Faechern ohne Git-Content (SS, BESP) stattdessen:
