@@ -18,6 +18,11 @@ Offen für später:
 - #22 `raum suchen` echte Freie-Raum-Suche (ROOM-Belegung je Slot,
   capacity-Filter; `availability`-Semantik ungeklärt).
 
+Offene Tickets (Reihenfolge): opencode-helpers#141 (okf-check in den
+Skill) → #30 (OKF-Migration dieses Repos) → #29 (CLI-Pfade); #22
+unverändert. Lehrstoff 17./24.11. 3AHWII/SWP1x nur „KI" — ausschreiben,
+wenn gewünscht.
+
 Erledigt (Session 2026-11-26):
 - Offene Lehrstoffe 2026/27 vollständig nachgetragen: 28 Tages-Blöcke /
   48 Perioden (01.09.–26.11.), danach `offen verifizieren` und
