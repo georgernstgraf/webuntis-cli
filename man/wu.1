@@ -527,7 +527,16 @@ Klassen-Stundenplan erkannt und bekommt den Festtext
 Die Supplierung hat Vorrang vor dem Git-Verlauf: sonst landet fremder
 Klassenstoff im Vorschlag (Beispiel: fachfremde Supplierung in einer
 Klasse, deren Fach auf ein GRG-Repo gemappt ist),
-(4) README-Datumstabellen
+(4) Pruefungstermin \(em Typ
+.B EXAM
+im Klassen-Stundenplan liefert den Exam-Kandidaten
+.IR "PLF/Test <Fach>" " ("
+.IR EXAM_TEXT_PREFIX ;
+nur Vorschlag \(em die konkrete PLF-Nummer kennt die CLI nicht,
+Bestaetigung bleibt Pflicht),
+(5) Repo-Dateien im gemappten Fach-Repo, jeweils zum exakten Termintag
+(deren Daten sind Unterrichtsdaten, keine Commit-Daten) \(em in dieser
+Reihenfolge: README-Datumstabellen
 .RI ( <klasse>/README.md :
 Ueberschriften
 .B ##\ YYYY-MM-DD
@@ -539,10 +548,10 @@ Semesterplaene
 .RI ( lehrplan/**/*semesterplan*.md )
 und
 .B *.stoff.md
--Stoffabgrenzungen im gemappten Fach-Repo \(em jeweils zum exakten
-Termintag,
-(5) Parallelklassen-Lockstep (WP4): bleibt ein Block ohne eigenen
-Befund aus (1)\(en(4) (bzw. traegt nur Git-/Modulmarker-Kandidaten) und
+-Stoffabgrenzungen (Frontmatter
+.IR datum: ),
+(6) Parallelklassen-Lockstep (WP4): bleibt ein Block ohne eigenen
+Befund aus (1)\(en(5) (bzw. traegt nur Git-/Modulmarker-Kandidaten) und
 hat eine Parallelklasse derselben Lockstep-Gruppe an einem
 ausgerichteten Termin einen Lehrstoff-Text, wird deren bester Kandidat
 als Quelle
@@ -557,11 +566,11 @@ Toleranz Standard \(+-2 Tage), Pfad ueberschreibbar per
 oder Umgebungsvariable
 .IR WEBUNTIS_PARALLELKLASSEN .
 Bestaetigung bleibt Pflicht,
-(6) Git-Verlauf des gemappten Fach-Repos im ±Fenster, relevanzgefiltert,
-(7) WebUntis-Modulmarker
+(7) Git-Verlauf des gemappten Fach-Repos im ±Fenster, relevanzgefiltert,
+(8) WebUntis-Modulmarker
 .RI ( lessonInfo / lessonText )
 als schwaechster Kandidat,
-(8) sonst
+(9) sonst
 .I dummy
 (kein Unterricht im Repo gefunden) bzw.
 .I skipped
@@ -869,12 +878,15 @@ impliziert
 .SS Fehlende Lehrstoffe nachtragen
 .EX
 wu offen status --von 2026-09-01 --bis 2026-09-30
+# druckbare Uebersicht zum Abhaken (stdout tabellenrein):
+wu offen vorschlag --von 2026-09-01 --bis 2026-09-30 --tabelle
+# oder Vorschlag-JSON fuer den Skill/Agenten:
 wu offen vorschlag --von 2026-09-01 --bis 2026-09-30 > vorschlag.json
 # oder bestaetigen ohne Hand-JSON: wu offen vorschlag --edit --ausgabe batch.json
 wu offen eintragen --datei batch.json --pause 1.0 --ausfuehren
 # falscher Text? mit genau einem Befehl korrigieren:
 wu offen eintragen --datei batch.json --nur <periodId> --ersetzen --ausfuehren
-# oder alles in einem Lauf:
+# oder alles in einem Lauf (eintragen -> Absenzen pruefen -> verifizieren):
 wu offen abschliessen --datei batch.json --ausfuehren
 .EE
 .PP
@@ -1028,6 +1040,14 @@ Minuten Gueltigkeit, Refresh 60 s vor Ablauf).
 CDP-Mitschnitte
 .RI ( {Zeitstempel}_{Domain}_{Typ}.jsonl
 plus Cookies-JSON), gitignored \(em enthalten Session-Cookies.
+.TP
+.I ~/.config/webuntis-cli/offen-seit.json
+Watermark des letzten Arbeitsvorrat-Laufs
+.RI ( lastRun ,
+ISO-Zeitstempel; Pfad ueber
+.B XDG_CONFIG_HOME
+verschiebbar). Quelle von
+.BR \-\-neu .
 .SH UMGEBUNG
 .TP
 .B PYTHON_BIN
@@ -1044,6 +1064,17 @@ Wird von
 um
 .I src
 erweitert.
+.TP
+.B WEBUNTIS_PARALLELKLASSEN
+Pfad zu einer eigenen Parallelklassen-Tabelle (JSON) fuer die Quelle
+.I parallel
+in
+.BR "offen vorschlag" ;
+das Flag
+.B \-\-parallel-tabelle
+gewinnt vor ihr (mitgelieferte
+.I parallelklassen.json
+gilt ohne beides).
 .SH HINWEISE UND FALLEN
 .TP
 .B ID-Bezeichner klein geschrieben

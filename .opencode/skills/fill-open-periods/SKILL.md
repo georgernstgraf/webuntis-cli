@@ -1,13 +1,16 @@
 ---
 name: fill-open-periods
-description: Fill missing WebUntis lesson topics (Lehrstoff) for open periods using GRG-* git history and the webuntis-cli CLI. Use when the user wants to catch up on missing Lehrstoff entries.
+description: Fill missing WebUntis lesson topics (Lehrstoff) for open periods using GRG-* teaching repos and the webuntis-cli CLI. Use when the user wants to catch up on missing Lehrstoff entries.
 ---
 
 # fill-open-periods
 
 Automate the "Lehrstoff nachtragen" chore: list WebUntis open periods,
-derive a topic text from the corresponding GRG-* teaching repository's
-git history, and submit each via the webuntis-cli CLI.
+let `offen vorschlag` collect topic-text candidates from all sources
+(repo files, git history, timetable signals, parallel classes), confirm
+them, and submit via the webuntis-cli CLI. **The CLI code is the
+reference** — when this skill and the code disagree, trust the code
+(start with `src/webuntis_cli/quellen.py` and `cli_offen.py`).
 
 ## Prerequisites
 
@@ -16,173 +19,213 @@ git history, and submit each via the webuntis-cli CLI.
 - `.env` is present with `WEBUNTIS_USER` / `WEBUNTIS_PASSWORD` (see
   `.env.example`).
 - All GRG-* repos under `~/repos/georgernstgraf/` are pullable.
+- Run the CLI as `./wu …` or `.venv/bin/python -m webuntis_cli.cli …`.
 
-## Workflow
+## Workflow (one full run, no hand-built JSON needed)
 
-1. **Run `offen vorschlag`** to fetch all open periods and
-   pre-load git commits + diffs in one call:
+1. **Run `offen vorschlag`** to fetch all open periods and collect
+   candidates from every source in one call:
 
    ```bash
    cd ~/repos/georgernstgraf/webuntis-cli
-   .venv/bin/python -m webuntis_cli.cli offen vorschlag \
-       --von 2025-09-01 --bis 2026-07-05
+   ./wu offen vorschlag --von 2025-09-01 --bis 2026-07-05 > vorschlag.json
    ```
 
-   This outputs a JSON object with two arrays:
+   - Without `--von/--bis` the schoolyear default applies
+     (schoolyear start..today from `open-periods/meta`).
+   - For follow-up runs use `--neu` (only periods dated on/after the
+     last run's watermark `~/.config/webuntis-cli/offen-seit.json`;
+     written at the START of the run, same-day lessons stay visible)
+     or `--seit YYYY-MM-DD` (explicit). They are mutually exclusive.
+   - Output: JSON object `{blocks, skipped}`.
+   - `--tabelle` prints a deterministic Markdown table instead (clean
+     stdout, counts on stderr) — good for showing the user.
+   - `--alle-commits` disables the commit relevance filter (debug).
 
-   - `blocks`: one entry per DAY-block (class + subject + one date), each with:
-     - `periodId`, `topicId`, `class`, `classId`, `subject`, `date`, `time`
-     - `start`, `end` (block ISO timestamps for `lessonDetailsUrl`)
-     - `blockPeriods`: list of all periodIds in the day-block
-       (same-day block partners — one PUT updates them all)
-     - `source`: `"git"` | `"fixed"` | `"supplier"` | `"event"` |
-       `"dummy"` | `"skipped"`
-     - `proposedText`: raw text from commit messages (refine this!)
-     - `commits`: array of `{repo, hash, date, message, files[], diff}` per commit
+   Each `blocks` entry is a DAY-block (class + subject + one date) with:
 
-   Blocks are DAY-GRANULAR: a year-long lesson (same `lsId` across many
-   dates) yields one block per date, with the commits of exactly that
-   date. Never reuse one text across dates of the same lesson.
+   - `periodId`, `topicId`, `class`, `classId`, `subject`, `subjectLong`,
+     `date`, `time`, `lsId`
+   - `start`, `end` (block ISO timestamps for `lessonDetailsUrl`)
+   - `blockPeriods`: all periodIds in the day-block (same-day block
+     partners — one PUT updates them all)
+   - `kind`: lesson form of the block — `regular` | `exam` |
+     `additional` | `event` | `supplier` (from the class timetable
+     entry type / EVENT / supplier detection, see `entry_kind()` in
+     `client.py`)
+   - `source` + `proposedText`: the BEST candidate (kept for
+     compatibility)
+   - `candidates`: list of `{source, text, evidence}` ordered by source
+     priority, best first — the evidence names file/line or timetable
+     origin; review it, never blindly trust `proposedText`
+   - `commits`: array of `{repo, hash, date, message, files[], diff,
+     relevant, score}` per commit (relevance-filtered by default;
+     `score >= 0` = relevant — grading/archive files are excluded)
+   - `warning` (optional): timetable-check failures, all-commits-
+     excluded notes
 
-   - `skipped`: periods with unknown subjects that are NOT supplier
-     lessons and NOT events (rare — usually means SUBJECT_REPO_MAP needs
-     the subject)
+   Blocks are DAY-GRANULAR (grouped by `(lsId, date)`): a year-long
+   lesson yields one block per date. Never reuse one text across dates
+   of the same lesson.
 
-   Fixed-text subjects (SS="Sprechstunde", BESP="Bewegung und Sport") are
-   already filled with their text — no formulation needed.
+   `skipped` holds periods with no candidate and no repo mapping
+   (subject not in `SUBJECT_REPO_MAP`, not supplier, not event —
+   usually means the map needs the subject).
 
-   **Supplierungen** (`source: "supplier"`, proposedText already
-   "Supplierung"): the own teacher appears as ADDED (or the original
-   teacher as removed / substitutionText) in the class timetable.
-   Supplier lessons REQUIRE a Lehrstoff entry too — the fixed text
-   "Supplierung" suffices (Austrian terminology: Supplierung, not
-   Vertretung). Do not derive content from git for foreign classes:
-   the supplier check runs BEFORE the git lookup, because a mapped
-   subject repo (e.g. INFI → GRG-INFI) also holds commits of foreign
-   classes.
+   **Source priority (in code order, `quellen.py` constants):**
 
-   **Lehrausgänge/Veranstaltungen** (`source: "event"`): `EVENT` blocks
-   in the class timetable (often with no subject at all) get their label
-   ("Lehrausgang") from the timetable's INFO position / `lessonInfo`.
-   Take it as-is — it is not a teaching topic to formulate.
+   1. `fixed` — Festtext subjects SS="Sprechstunde",
+      BESP="Bewegung und Sport" (`FIXED_TEXT_SUBJECTS`)
+   2. `event` — `EVENT` block in the class timetable (e.g. Lehrausgang,
+      often without subject); label from the INFO position /
+      `lessonInfo`. Take as-is, not a topic to formulate.
+   3. `supplier` — own teacher ADDED in the timetable block (or the
+      original teacher removed / `substitutionText` set); fixed text
+      "Supplierung" (Austrian terminology). Runs BEFORE git so that
+      foreign-class commits of a mapped subject repo never leak into
+      the proposal.
+   4. `exam` — timetable entry of type EXAM (e.g. PLF); candidate
+      "PLF/Test <Fach>" (`EXAM_TEXT_PREFIX`). Suggestion only — the
+      concrete exam number is unknown to the CLI; confirmation mandatory.
+   5. `readme` — dated README tables (`<klasse>/README.md`, headings
+      `## YYYY-MM-DD …` + task bullets, `- YYYY-MM-DD: …` bullets)
+   6. `ordner` — dated lesson folders (`<klasse>/YYYY-MM-DD*/`)
+   7. `semesterplan` — `lehrplan/**/*semesterplan*.md` lines with the
+      block date
+   8. `stoff` — `*.stoff.md` outlines whose `datum:` frontmatter carries
+      the block date
+   9. `parallel` — Parallelklassen-Lockstep (see below), inserted
+      before git/untis
+   10. `git` — commit messages of the mapped subject repo (±10/±30-day
+       window; the only window-based source — repo files match the
+       exact lesson date)
+   11. `untis` — WebUntis module markers (`lessonInfo`/`lessonText`),
+       weakest candidate (but the EXPECTED source for
+       `additional` blocks, e.g. POS "Theorie")
+   12. otherwise `dummy` (repo mapped but nothing found) or `skipped`
 
-2. **Formulate the Lehrstoff text** for each block from:
-   - The commit `diff` fields (what was added/changed — e.g. a Prisma
-     schema, a regex exercise, a Deno project skeleton).
-   - The `files` arrays (subject-area hint, e.g. `Matura-Prisma.md`).
-   - The `subject` and `subjectLong` (e.g. `SWP1y` = Softwareentwicklung
-     und Projektmanagement, Y-Gruppe) and the `date`.
+   Only repo-file sources 5–8 (plus exam) count as "own findings" that
+   BLOCK a parallel candidate; git/untis findings get the parallel
+   candidate INSERTED before them.
+
+2. **Parallelklassen-Lockstep (`source: "parallel"`, #34).** If a block
+   has no own blocking finding, the best candidate of another class in
+   the same lockstep group at an aligned date is adopted:
+
+   - Table: bundled `src/webuntis_cli/parallelklassen.json`
+     (POS-Theorie, PMM-4AHWIT offset 4, WMC-3-Jahrgang); override chain
+     `--parallel-tabelle <pfad>` > env `WEBUNTIS_PARALLELKLASSEN` >
+     bundled file. An explicitly broken/missing path is a usage error.
+   - Offset semantics: `offsetTage` = how many days a class trails the
+     group (effective group date = lesson date − offset; works both
+     directions); match tolerance ±2 days (`toleranzTage`).
+   - The evidence names the source class, its date and its source.
+     Confirmation stays mandatory — it is a foreign-class text.
+
+3. **Formulate/refine the Lehrstoff text** per block, using the diff
+   and file evidence of the best candidates:
+
    - Keep it concise and factual (German, e.g. "Prisma-Schema für
-     Matura-Projekt; Deno-Setup; VSCode-Konfiguration" rather than
-     raw commit messages like "std; fast commit").
-   - The `proposedText` is a rough starting point — improve it.
-   - For block partners on the SAME day (same `lsId` + date), use the
-     same text — one PUT updates the whole day-block.
+     Matura-Projekt; Deno-Setup" rather than raw commit messages like
+     "std; fast commit").
+   - For block partners on the SAME day, use the same text — one PUT
+     updates the whole day-block.
    - **POS lessons are the THEORIE module** (POS = 7 h/week: 5 h
      Java-Praxis taught by OTHER teachers + 2 h Theorie by GRG).
-     GRG's own POS lessons carry the module marker in the lesson
-     description ("Theorie", "Graphentheorie" — check via
-     `lesson KLASSE/POS1 absenzen zeigen --termin-id <id>`, JSON field
-     `lessonText`). Content source is GRG-POSTHEORIE (Folien_WS =
-     Graphen, Folien_SS = theoretische Informatik — NO per-lesson
-     commits; derive from folien sequence + README + parallel classes).
-     There is NO GRG content for Java-Praxis — never invent it; own
-     open POS periods are always theory lessons (open-periods is
-     teacher-scoped).
-   - **Parallel classes run in lockstep** (user-confirmed): 3BAIF and
-     3CAIF cover the same topic with offset dates — a dated UE folder
-     of one class applies to the nearest date of the other. Same for
-     4AHWIT PMM x/y cohorts (GRG-PMM `4ahwit-x`/`4ahwit-y`, y usually
-     3–4 days ahead). POS-Theorie topics follow `Folien_WS`/
-     `Folien_SS` file numbering chronologically (README of
-     GRG-POSTHEORIE has the topic table).
+     Content source is GRG-POSTHEORIE (Folien_WS = Graphen,
+     Folien_SS = theoretische Informatik — no per-lesson commits;
+     folien sequence + README + parallel classes). There is NO GRG
+     content for Java-Praxis — never invent it.
+   - Add missing subjects to `SUBJECT_REPO_MAP` in `client.py` when the
+     user confirms the repo.
 
-3. **Present a confirmation table** to the user:
+4. **Confirm.** Two CLI paths (plus free choice to build the batch JSON
+   yourself):
 
-   | periodId | class | subject | date | proposed text |
-   |---|---|---|---|---|
+   - `./wu offen vorschlag --tabelle …` — print the table, get the
+     user's bulk/per-row ok, then build the batch JSON.
+   - `./wu offen vorschlag --edit --ausgabe batch.json …` — interactive
+     per-block confirmation ([Enter] = take proposal, `s` = skip, any
+     text = own text); writes the confirmed batch JSON in
+     `offen eintragen --datei` format to `--ausgabe` (mandatory with
+     `--edit`, only valid there; needs a TTY — non-interactive runs
+     fail with a usage error).
+   - `--tabelle` and `--edit` are mutually exclusive.
 
-   List skipped periods (unknown subjects) at the bottom.
+   Batch format: `[{"periodId": …, "topicId": …, "text": "…",
+   "classId": …, "start": "…", "end": "…", "date": "…",
+   "blockPeriods": [...]}, ...]` (topicId null → server creates a new
+   topic row via id=0).
 
-4. **On user confirmation** (bulk "all ok" or per-row edits), write a
-   JSON file with the confirmed entries:
-
-   ```json
-   [
-     {"periodId": 5458590, "topicId": 2296724, "text": "...",
-      "classId": 3661, "start": "2026-03-18T13:25:00",
-      "end": "2026-03-18T15:15:00", "date": "2026-03-16"},
-     ...
-   ]
-   ```
-
-   Write it to `/tmp/opencode/batch_<timestamp>.json`.
-
-5. **Submit** all entries:
+5. **Submit** (testlauf-default — nothing is written without
+   `--ausfuehren`):
 
    ```bash
-   .venv/bin/python -m webuntis_cli.cli offen eintragen \
-       --datei /tmp/opencode/batch_<timestamp>.json --pause 1.0 --ausfuehren
+   ./wu offen eintragen --datei batch.json --pause 1.0 --ausfuehren
    ```
 
-   - Writes are testlauf-default: without `--ausfuehren` only the batch is
-     shown (dry run), nothing is written.
-   - One PUT per entry; block partners are auto-updated by the server.
-   - `--pause 1.0` avoids triggering IP rate-limiting.
-   - `topicId` null → server creates new topic (id=0).
-   - `classId`/`start`/`end`/`date` enable `lessonDetailsUrl` output.
+   - One PUT per entry; `--pause 1.0` avoids the IP rate-limit.
+   - **Overwrite protection**: if a period already carries a DIFFERENT
+     text, the entry is skipped (`skipped: true` + reason + diff on
+     stderr) unless `--force` (readable synonym: `--ersetzen`).
+     Identical text is `unchanged` (no write).
+   - **Partner verification**: after every PUT all block partners are
+     GET-verified and missing partners get a second PUT — the receipt
+     per entry reports `ok`, `periodId`, `updated`, `existingText`,
+     `unchanged`/`skipped`+`reason`/`overwritten`, `verifiedPartners`
+     and `retriedPartners`; `classId`/`start`/`end`/`date` also yield a
+     `lessonDetailsUrl`. A partner still missing after retry sets
+     `ok: false`.
+   - Exit 1 if any entry failed.
 
-6. **Check absences** for all remaining open periods:
+6. **Finish the run** — either the individual steps or one command:
 
    ```bash
-   .venv/bin/python -m webuntis_cli.cli offen pruefen \
-       --von 2025-09-01 --bis 2026-07-05 --pause 1.5 --ausfuehren
+   ./wu offen abschliessen --datei batch.json --ausfuehren
    ```
 
-   - Also testlauf-default: add `--ausfuehren` to actually mark absences
-     as checked.
+   does eintragen → Absenzen prüfen (all check-needing periods in the
+   period filter) → verifizieren, summarizing all receipts in one JSON
+   (`eingetragen`, `absenzen`, `offenLeer`, `offenMitText`). Exit 0
+   only if all entries and absence checks were ok. `--testlauf`
+   (default) prints the plan only. Accepts the same
+   `--von/--bis/--seit/--neu` and `--force/--ersetzen` flags.
 
-7. **Report** which periods were submitted, failed, or skipped. Include
-   `lessonDetailsUrl` from the `batch-set` output for browser verification.
-   Add new subjects to `SUBJECT_REPO_MAP` when the user confirms the repo.
+   Individual steps: `offen pruefen --von … --bis … --ausfuehren`
+   (absence checks) and `offen verifizieren --von … --bis …` (which
+   periods truly have no text).
 
-## Korrektur eines einzelnen Eintrags (WP5 #33)
+7. **Correct a single wrong entry** — one command, no batch rebuild:
 
-Ist ein bereits eingetragener Text falsch, genügt EIN Befehl: den
-korrigierten Text in der Batch-JSON fixieren (oder eine Mini-Batch nur
-mit diesem Eintrag bauen) und mit `--nur` auf genau diese Periode
-filtern — die übrigen Einträge werden nicht angefasst:
+   ```bash
+   ./wu offen eintragen --datei batch.json --nur <periodId> --ersetzen --ausfuehren
+   ```
 
-```bash
-.venv/bin/python -m webuntis_cli.cli offen eintragen \
-    --datei batch.json --nur <periodId> --ersetzen --ausfuehren
-```
-
-- `--nur` ist mehrfach angebbar (Komma-Liste erlaubt); eine periodId,
-  die nicht in der Batch-Datei liegt, ist ein Usage-Fehler.
-- `--ersetzen` ist das lesbare Synonym von `--force` (überschreibt den
-  vorhandenen Text).
-- Äquivalent einzeln: `lesson KLASSE/FACH lehrstoff eintragen …`.
-- Einen bestätigungsfähigen Batch erzeugt auch
-  `offen vorschlag --edit --ausgabe batch.json` (interaktiv, braucht
-  TTY) bzw. `offen vorschlag --tabelle` (druckbare Übersicht).
+   - `--nur` is repeatable and accepts comma lists; a periodId not in
+     the batch file is a usage error.
+   - Equivalent single-lesson path:
+     `lesson KLASSE/FACH lehrstoff eintragen …`.
+   - For blocked periods (already-correct text, `skipped` receipt):
+     add `--force`/`--ersetzen` deliberately.
 
 ## Helper commands
 
-- `offen status --von ... --bis ...` — quick overview (by subject/class)
-- `offen verifizieren --von ... --bis ...` — check which periods truly
-  have no text vs only missing absence check
-- `offen festtexte --von ... --bis ...` — fill SS/BESP only
-  (no git-log needed)
+- `offen liste --json` — raw open periods
+- `offen status` — quick overview (by subject / class+subject)
+- `offen verifizieren` — truly-empty vs. only-missing-absence-check
+- `offen festtexte --ausfuehren` — fill SS/BESP only (no git-log needed)
 
 ## Notes
 
 - The `vorschlag` call replaces the old manual workflow
   (`liste --json` + per-block git lookup). One call does it all.
 - Day-blocks (same `lsId` + same date, e.g. double periods) only need
-  one PUT.
-- Subject repo mapping currently covers POS, SWP, WMC, INF, CS, PMM
-  (see `SUBJECT_REPO_MAP` in `src/webuntis_cli/client.py`).
+  one PUT; the CLI verifies the partners itself.
+- `--seit/--neu` filter on the LESSON date (not commit date): same-day
+  lessons stay visible after a `--neu` run by design (superset, no
+  gaps).
+- The subject repo mapping currently covers POS, SWP, WMC, INF, CS,
+  PMM (see `SUBJECT_REPO_MAP` in `src/webuntis_cli/client.py`).
 - The `.env` file is gitignored and contains the WebUntis password —
   never print it or commit it.
 - `recordings/` contains session cookies — treat as sensitive.

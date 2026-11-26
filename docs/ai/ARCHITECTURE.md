@@ -3,7 +3,7 @@ type: Architecture
 title: Architecture
 description: Living structural map of the webuntis-cli system.
 tags: [webuntis, architektur]
-generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T18:26:15Z }
 status: stable
 ---
 # Architecture
@@ -28,6 +28,8 @@ fill-open-periods workflow with human confirmation.
 | `recorder.py` | CDP-Recorder: attaches to Brave:9222, captures Network + Runtime events to recordings/*.jsonl |
 | `client.py` | WebUntis HTTP client: login, JWT, REST/JSON-RPC endpoints, retry-with-backoff, Stundenplan-Parser (parse/group, pure), Absenz-Writes |
 | `gitlog.py` | GRG-* git-log analysis: pull, class folder resolution (split/February), commit diffs |
+| `quellen.py` | Lehrstoff-Textquellen (#31/#34): Kandidaten `{source, text, evidence}` aus Repo-Dateien (readme/ordner/semesterplan/stoff), Commit-Relevanz-Scoring, Lockstep-Tabelle (`parallelklassen.json`) + Parallel-Kandidaten |
+| `parallelklassen.json` | Mitgelieferte Parallelklassen-Lockstep-Tabelle (Gruppen/Klassen/Offsets; Override: `--parallel-tabelle` > `WEBUNTIS_PARALLELKLASSEN` > Paketdaten) |
 | `cli.py` | Einstieg: Argparse-Verdrahtung + `main()` (deutsche Hilfe mit Beispielen, KLASSE/FACH-Extraktion, UnknownLessonError-Handler) |
 | `cli_common.py` | Geteilte Infra: Session/Client, Schuljahr-Flag, Klassen-Lookup (`_find_klasse`), Period-/Lesson-Gruppierung, Topic-Submit, Such-Formatierung |
 | `cli_klasse.py` | `klasse` (Übersicht/Roster/Fächer/KV) — Fächer aus Klassen-Stundenplan |
@@ -35,7 +37,7 @@ fill-open-periods workflow with human confirmation.
 | `cli_student.py` | `student` (Suche + Detail: Klasse/KV/Lessons aus Plan-Join, Absenzen opt-in) |
 | `cli_lehrer.py` | `lehrer` (Suche + Steckbrief: Kürzel/ID, KV-Klassen) |
 | `errors.py` | Typisierte Fehlerhierarchie + Exit-Code-Taxonomie (`classify_exit`) |
-| `cli_offen.py` | `offen` (Arbeitsvorrat: Liste/Status/Verifizieren/Vorschlag/Eintragen/Festtexte/Prüfen) |
+| `cli_offen.py` | `offen` (Arbeitsvorrat: Liste/Status/Verifizieren/Vorschlag (+ --tabelle/--edit)/Eintragen (+ --nur)/Festtexte/Prüfen/Abschliessen) |
 | `cli_raum.py` | `raum` (suchen/groesse — Stubs, Exit 7; Freie-Raum-Suche Folgeissue) |
 | `cli_intern.py` | `intern` (versteckt: login/logout/session/record/rpc/rest) |
 
@@ -62,11 +64,12 @@ fill-open-periods workflow with human confirmation.
 | `lesson K/F absenzen pruefen` | Absenzenprüfung (Write) |
 | `lesson K/F aufnehmen\|anpassen` | Teilnehmer-Writes (Testlauf-Standard) |
 | `student NAME [--details] [--absenzen]` | Trefferliste (Default, schnell); mit --details Klasse/KV/belegte-nicht-belegte Lessons aus Plan-Join (0 Matrix-Calls); --absenzen (impliziert --details): eigene Lessons |
-| `offen liste\|status\|verifizieren` | Arbeitsvorrat lesen (`--von/--bis` optional: Default Schuljahr-Start..heute aus `open-periods/meta`) |
-| `offen vorschlag` | Vorschlag-JSON aus Git-Logs (Skill-Input, schreibt nichts) |
-| `offen eintragen --datei` | bestätigte Lehrstoffe schreiben |
+| `offen liste\|status\|verifizieren` | Arbeitsvorrat lesen (`--von/--bis` optional: Default Schuljahr-Start..heute aus `open-periods/meta`; `--seit/--neu` Watermark-Filter) |
+| `offen vorschlag` | Vorschlags-JSON je Tages-Block: Kandidaten aus allen Quellen (fixed/event/supplier/exam/readme/ordner/semesterplan/stoff/parallel/git/untis) + `kind`; `--tabelle` Markdown, `--edit --ausgabe` interaktive Bestätigung (schreibt nichts) |
+| `offen eintragen --datei` | bestätigte Lehrstoffe schreiben (Overwrite-Schutz `--force`/`--ersetzen`, `--nur` Einzelpfad, Partner-Verifikation + Receipt) |
 | `offen festtexte` | SS/BESP-Festtexte (Testlauf-Standard) |
 | `offen pruefen` | Absenzenprüfung über Zeitraum/Datei (Write) |
+| `offen abschliessen --datei` | Lauf-Abschluss: eintragen → Absenzen prüfen → verifizieren (Testlauf-Standard) |
 | `raum suchen\|groesse` | Stubs (Exit 7) — Endpunkte dokumentiert, Umsetzung geplant |
 | `lehrer NAME` | Suche + Steckbrief (Kürzel/ID, KV-Klassen) |
 | `intern …` | versteckt: login/logout/session/record/rpc/rest |
@@ -97,7 +100,7 @@ für Direktaufrufe ohne `wu`.
 
 | Skill | Purpose |
 |-------|---------|
-| `fill-open-periods` | Orchestrates: `offen vorschlag` → git-log + diffs → formulate texts → confirm → `offen eintragen` |
+| `fill-open-periods` | Orchestrates: `offen vorschlag` (alle Quellen + candidates) → Texte prüfen/bestätigen (`--tabelle`/`--edit`) → `offen eintragen` (Receipt, Partner-Verifikation) → `offen abschliessen` |
 
 ## Knowledge Files (`docs/ai/`)
 

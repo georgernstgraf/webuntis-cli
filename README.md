@@ -187,12 +187,28 @@ geschrieben würde) — es wird nie versehentlich etwas eingetragen.
 
 ```bash
 ./wu offen vorschlag --von 2025-09-01 --bis 2026-07-05 > vorschlag.json
-# Texte prüfen/bestätigen, dann (--ausfuehren ist Pflicht zum Schreiben):
+# oder bestätigen ohne Hand-JSON (interaktiv, [Enter]/s/eigener Text):
+./wu offen vorschlag --von 2025-09-01 --bis 2026-07-05 --edit --ausgabe batch.json
+# oder druckbare Übersicht zum Abhaken:
+./wu offen vorschlag --von 2025-09-01 --bis 2026-07-05 --tabelle
+# dann (--ausfuehren ist Pflicht zum Schreiben):
 ./wu offen eintragen --datei batch.json --pause 1.0 --ausfuehren
+# falscher Text? Einzelkorrektur mit genau einem Befehl:
+./wu offen eintragen --datei batch.json --nur <periodId> --ersetzen --ausfuehren
+# oder alles in einem Lauf (eintragen -> Absenzen prüfen -> verifizieren):
+./wu offen abschliessen --datei batch.json --ausfuehren
 ```
 
-Vorschlags-JSON-Format je Block: `periodId`, `topicId`, `text`,
-`classId`, `start`, `end`, `date` (+ `commits`/`diffs` als Quelle).
+Vorschlags-JSON je Block: `periodId`, `topicId`, `class`, `classId`,
+`subject`, `date`, `start`, `end`, `blockPeriods`, `kind`
+(regular|exam|additional|event|supplier), `source`/`proposedText`
+(bester Kandidat) und `candidates` (`{source, text, evidence}` je
+Textquelle, priorisiert: Festtext → EVENT → Supplierung →
+"PLF/Test <Fach>" → README/Datumsordner/Semesterplan/Stoffabgrenzung →
+Parallelklasse → Git → Modulmarker). Vorhandene Texte werden ohne
+`--force`/`--ersetzen` nicht überschrieben (Receipt `skipped`); Block-
+Partner werden nach jedem PUT verifiziert und ggf. nachgezogen
+(`verifiedPartners`/`retriedPartners`).
 
 ### Lehrstoff-Text aus Git-Historie ableiten (einzeln)
 

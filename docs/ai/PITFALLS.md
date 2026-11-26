@@ -3,7 +3,7 @@ type: Pitfalls
 title: Pitfalls
 description: Hard-won knowledge about what does not work and non-obvious constraints.
 tags: [webuntis, pitfalls]
-generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T18:26:15Z }
 status: stable
 ---
 # Pitfalls
@@ -22,6 +22,11 @@ Read this file carefully before making changes in affected areas.
   `client.login()`. See docs/ai/webuntis-api.md § login.
 - **httpx cookie iteration**: `self.http.cookies` yields strings, not Cookie objects. Use `self.http.cookies.jar` to get Cookie objects with `.name`/`.value`.
 - **topicId can be None**: Some periods have no existing topic row (`topic: null` in getLessonTopic response). Send `id: 0` in PUT to create new.
+- **Leere Topic-Zeile existiert bereits (id vorhanden, text "")**: Nicht
+  jede Periode ohne Text ist `topic: null` — es gibt auch angelegte,
+  aber LEERE Topic-Zeilen. Für den Partner-Nachzug die topicId daraus
+  lesen (`_verify_partners`/`_submit_topic_entries`: vorhandene `id`
+  verwenden), sonst `0` = Neuanlage (#32-Befund).
 - **open-periods fields can be JSON `null`, not just missing**: `period.subject` (reine Absenzenprüfung ohne Fach), `period.classes`, `period.teachers`, `period.rooms`, `period.dtRange` und `periods` selbst können `null` sein. `dict.get(k, default)` greift NUR bei fehlendem Key — bei `null` liefert es `None` und der Folge-`.get(...)` crasht. Raw-Perioden deshalb immer via `or {}` / `or []` absichern (`PeriodFields.from_raw`, `_open_period_entries`, `_period_summary`).
 - **Block auto-update**: One PUT updates ALL periods with the same `lsId` (lesson block). Don't send separate PUTs for block partners.
 - **JWT expiry ~15 min**: Must refresh before each batch. Client caches JWT and refreshes 60s before expiry.
@@ -39,9 +44,10 @@ Read this file carefully before making changes in affected areas.
 - **Lektionsbeschreibung steckt NICHT in der Matrix**: `lessonSubject` ist nur der Fach-Name; die Beschreibung (Modul-Marker wie "Graphentheorie") steht im classregpage-ViewModel `period.lesson.text` — via `lesson K/F absenzen zeigen --termin-id <id>` (JSON: `lessonText`) lesbar.
 - **3BAIF POS1 has no repo**: 3baif is not in any GRG-* repo. Derive from parallel classes (4baif, 6acif in GRG-POSTHEORIE) or PDF folien.
 - **February name change boundary**: Reliable only for dates in **February–March** (`FEBRUARY_CHANGE_MONTHS` in `gitlog.py`). For those dates search BOTH pre- and post-change folder names (e.g. both `3aaif/` and `4aaif/`). Outside the window only the reported class name is searched: `1AHWII` in November must **not** pull the previous cohort's `2ahwii/` archive (Beleg: `offen vorschlag` 2026-11-26 lieferte „2ahwii archived" als Lehrstoff).
-- **Split class folders**: `5ahwii_X/` and `5ahwii_Y/` — must search all `_X/_Y/_Z` variants, not just `5ahwii/`.
+- **Split class folders**: `5ahwii_X/` and `5ahwii_Y/` — must search all `_X/_Y/_Z` variants, not just `5ahwii/`. Die realen Ordner sind GEMISCHT: je Repo auch die kleingeschriebenen Bindestrich-Varianten `-x/-y/-z` (z. B. GRG-PMM `4ahwit-x/`) — `resolve_class_folders_for_date` liefert beide Namenswelten (`_class_folder_variants` in `gitlog.py`, #31-Befund).
 - **Fach-Repo-Mapping ≠ eigener Unterricht**: `SUBJECT_REPO_MAP` mappt nur das Fach, nicht die Lehrperson. Bei Supplierungen in fremden Klassen (z. B. 1AHWII/INFIx, regulär SCS) liefert das Fach-Repo trotzdem Commits der Klasse. Deshalb prüft `offen vorschlag` **Supplierung/EVENT vor Git** — ein Git-Befund darf die Supplier-Erkennung nicht überstimmen.
 - **`open-periods` kann Fach `null` liefern**: Blöcke vom Typ `EVENT` (Lehrausgang, Projekttag) haben kein Fach. `offen status` muss `None` in der Sortierung vertragen; `offen vorschlag` nimmt das EVENT-Label (INFO-Position/`lessonInfo`) als Lehrstoff-Text.
+- **open-periods `lessonInfo`/`lessonText` sind meist unbelegt** (#31-Befund): Der Modulmarker (Quelle `untis`, schwächster Kandidat) fehlt in der Payload fast immer — als fehlender Key UND als JSON `null`. `quellen.untis_marker` liest deshalb `or`-ketten-fest; niemals davon ausgehen, dass der Marker den Lehrstoff liefert (Ausnahme: ADDITIONAL_PERIOD-Blöcke wie POS-"Theorie", dort ist er die ERWARTETE Textquelle).
 
 ## CLI / Shell
 
@@ -207,3 +213,14 @@ Read this file carefully before making changes in affected areas.
   darf nicht als „vom Nutzer explizit übergeben" interpretiert werden
   (Betroffen: Bulk-Modus von `absenzen eintragen`, der nur
   `--termin-id` als Konflikt prüft).
+
+## 2026-11-26
+
+- **Watermark (`--neu`) ist datumsbasiert — gleiche-Tags-Unterricht
+  bleibt sichtbar (Design, kein Bug)**: Der Filter liegt auf der
+  TERMIN-Datums-Ebene (Termin-Datum ≥ Watermark-Datum,
+  `offen-seit.json`); die Watermark schreibt `--neu` am LAUF-ANFANG
+  auf den Lauf-Zeitpunkt. Unterricht desselben Tages erscheint im
+  nächsten Lauf erneut — bewusst als Obermenge (keine verpassten
+  Lücken); Duplikate sind harmlos (Overwrite-Schutz: identischer Text
+  ist `unchanged`, kein Write).

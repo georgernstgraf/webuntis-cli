@@ -639,7 +639,8 @@ def main() -> int:
         description="Lädt offene Perioden + Kandidaten aus allen "
                     "Textquellen (README-Tabellen, Datumsordner, "
                     "Semesterplan, Stoffabgrenzungen, Commits) je Block "
-                    "und gibt Vorschlag-JSON aus (blocks + skipped). "
+                    "und gibt Vorschlag-JSON aus (blocks + skipped, je "
+                    "Block kind + candidates). "
                     "Schreibt nichts. Texte prüfen/bestätigen (--tabelle, "
                     "--edit), dann `offen eintragen --datei`.")
     _add_von_bis(off_vorschlag, required=False, schuljahr_default=True)
