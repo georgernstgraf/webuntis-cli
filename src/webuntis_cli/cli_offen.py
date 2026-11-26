@@ -429,7 +429,10 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
                     commits, alle=alle_commits)
                 if commits:
                     commit_data: list[dict] = []
-                    rel_set = {id(ci) for ci in relevant}
+                    # Hash-basiert statt id()-Identität: robuster, falls
+                    # dasselbe Commit-Objekt zweimal auftaucht oder ein
+                    # frisches Objekt dieselbe Revision trägt (Fix #29).
+                    rel_set = {(ci.repo, ci.hash) for ci in relevant}
                     for ci in commits:
                         commit_data.append({
                             "repo": ci.repo,
@@ -439,7 +442,7 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
                             "files": ci.files[:5],
                             "diff": get_commit_diff_by_name(
                                 ci.repo, ci.hash),
-                            "relevant": id(ci) in rel_set,
+                            "relevant": (ci.repo, ci.hash) in rel_set,
                             "score": quellen.commit_relevance(ci),
                         })
                     entry["commits"] = commit_data
@@ -748,7 +751,10 @@ def cmd_offen_abschliessen(args: argparse.Namespace) -> int:
         c, sy, items, delay=args.pause, url_fields=True,
         verify=True, force=getattr(args, "force", False))
     absenzen = _pruefe_absenzen(c, pids, args.pause)
-    _, sy2, periods2 = _fetch_open_periods(args)
+    # Zweit-Fetch OHNE Arbeitsvorrat-Logik: keine erneute Watermark-
+    # Schreibung, kein --neu-Filter der Verifizierung gegen die eben
+    # geschriebene Watermark (die soll das Gesamtergebnis pruefen).
+    _, sy2, periods2 = _fetch_open_periods(args, vorrat=False)
     leer, mit_text = _verifiziere_perioden(c, sy2, periods2)
     print(json.dumps({
         "eingetragen": submitted,

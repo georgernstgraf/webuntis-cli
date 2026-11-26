@@ -8,6 +8,7 @@ import os
 import sys
 import time
 from datetime import date, datetime
+from pathlib import Path
 
 from typing import TYPE_CHECKING, NoReturn
 
@@ -453,19 +454,27 @@ def _period_summary(p: dict) -> dict:
     return summary
 
 
-def _fetch_open_periods(args: argparse.Namespace):
+def _fetch_open_periods(args: argparse.Namespace,
+                        vorrat: bool | None = None):
     """Shared helper: create client, resolve schoolyear, fetch periods.
 
     --von/--bis optional (Schuljahr-Default via _resolve_von_bis).
     WP7 (#33): --seit/--neu filtern den Arbeitsvorrat zusaetzlich
     (Termin-Datum >= Filter-Datum; null/fehlende dtRange faellt durch).
+
+    `vorrat=False` unterdrueckt die Arbeitsvorrat-Logik komplett
+    (kein --seit/--neu-Filter, keine Watermark-Schreibung) — fuer
+    Zweit-Fetches innerhalb desselben Laufs: die abschliessen-
+    Verifizierungs-Stufe prueft das GESAMTERGEBNIS, nicht das
+    --neu-Fenster, und die Watermark wird nur einmal am Lauf-Anfang
+    geschrieben (Review-Fix zu #33, siehe #29).
     """
     c = _make_client(args)
     sy = c.resolve_schoolyear_id(override=args.school_year_id)
     start, end = _resolve_von_bis(args, c, sy)
     data = c.get_open_periods(start, end, school_year_id=sy)
     periods = data.get("periods") or []
-    seit = _vorrat_starten(args)
+    seit = None if vorrat is False else _vorrat_starten(args)
     if seit:
         periods = [p for p in periods
                    if (((((p or {}).get("period") or {})
@@ -532,7 +541,6 @@ def _anzeige(v) -> str:
 
 def _watermark_path() -> str:
     """Datei der --neu-Watermark (letzter Arbeitsvorrat-Lauf, WP7)."""
-    from pathlib import Path
     base = os.environ.get("XDG_CONFIG_HOME") \
         or os.path.join(os.path.expanduser("~"), ".config")
     return str(Path(base) / "webuntis-cli" / "offen-seit.json")

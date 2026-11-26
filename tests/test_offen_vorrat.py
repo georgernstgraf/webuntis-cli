@@ -298,7 +298,7 @@ def test_abschliessen_testlauf_kein_write(tmp_path, monkeypatch, capsys):
     periods = [_raw_period(9, "2026-11-24T08:00", abs_check=True),
                _raw_period(5, "2026-11-24T08:00", abs_check=False)]
 
-    def fetch(args):
+    def fetch(args, vorrat=None):
         return (fake, 24, periods)
 
     monkeypatch.setattr(cli_offen, "_fetch_open_periods", fetch)
@@ -317,7 +317,7 @@ def test_abschliessen_ausfuehren_orchestriert(tmp_path, monkeypatch, capsys):
     periods = [_raw_period(9, "2026-11-24T08:00", abs_check=True),
                _raw_period(5, "2026-11-24T08:00", abs_check=False)]
 
-    def fetch(args):
+    def fetch(args, vorrat=None):
         return (fake, 24, periods)
 
     monkeypatch.setattr(cli_offen, "_fetch_open_periods", fetch)
@@ -346,7 +346,72 @@ def test_abschliessen_fehlerhafte_absenzen_exit_1(tmp_path, monkeypatch):
 
     fake = _Boom()
     monkeypatch.setattr(cli_offen, "_fetch_open_periods",
-                        lambda args: (fake, 24, periods))
+                        lambda args, vorrat=None: (fake, 24, periods))
     rc = cli_offen.cmd_offen_abschliessen(
         _absch_args(tmp_path, [], testlauf=False))
     assert rc == 1
+
+
+# ----- abschliessen + Watermark (Review-Fix #29) -----------------------------
+
+class _AbschOpenClient(_AbschClient):
+    """_AbschClient + open-periods-Lesen für den echten _fetch_open_periods."""
+
+    def __init__(self, periods):
+        super().__init__()
+        self._periods = periods
+
+    def get_open_periods(self, start, end, school_year_id=None,
+                         filter_="TOPIC_OR_ABSENCE_OPEN"):
+        return {"periods": list(self._periods)}
+
+
+def test_abschliessen_neu_watermark_genau_einmal(
+        tmp_path, monkeypatch, capsys):
+    """--neu im abschliessen-Lauf: die Watermark wird GENAU EINMAL am
+    Lauf-Anfang geschrieben — der Zweit-Fetch (Verifikation) darf sie
+    weder erneut schreiben noch gegen sie filtern (Fix #29)."""
+    wm = tmp_path / "offen-seit.json"
+    wm.write_text(json.dumps({"lastRun": "2026-11-20T08:00:00"}),
+                  encoding="utf-8")
+    monkeypatch.setattr(cli_common, "_watermark_path", lambda: str(wm))
+    writes: list[str] = []
+    real_write = cli_common._write_watermark
+
+    def counting_write(ts):
+        writes.append(ts)
+        real_write(ts)
+
+    monkeypatch.setattr(cli_common, "_write_watermark", counting_write)
+    fake = _AbschOpenClient([
+        _raw_period(5, "2026-11-24T08:00", abs_check=False),
+        _raw_period(9, "2026-11-10T08:00", abs_check=True),
+    ])
+    monkeypatch.setattr(cli_common, "_make_client", lambda args: fake)
+    rc = cli_offen.cmd_offen_abschliessen(_absch_args(
+        tmp_path, _ITEMS, testlauf=False, neu=True,
+        start="2026-11-01", end="2026-11-30"))
+    assert rc == 0
+    assert len(writes) == 1
+    out = json.loads(capsys.readouterr().out)
+    # Verifikation unfiltert (nicht gegen die frische Lauf-Watermark):
+    # Periode 5 hat den Text, Periode 9 (2026-11-10) bleibt leer —
+    # vor dem Fix hätte der Zweit-Fetch beide Perioden herausgefiltert.
+    leer_ids = {s["periodId"] for s in out["offenLeer"]}
+    assert leer_ids == {9}
+    assert out["offenMitText"] == 1
+
+
+def test_fetch_vorrat_false_kein_filter_kein_write(tmp_path, monkeypatch,
+                                                   capsys):
+    """_fetch_open_periods(vorrat=False): kein --neu-Filter, keine
+    Watermark-Schreibung — auch wenn args.neu gesetzt ist."""
+    wm = tmp_path / "offen-seit.json"
+    monkeypatch.setattr(cli_common, "_watermark_path", lambda: str(wm))
+    monkeypatch.setattr(cli_common, "_make_client",
+                        lambda args: _OpenClient(_vorrat_periods()))
+    args = argparse.Namespace(school_year_id=None, start=None, end=None,
+                              seit=None, neu=True)
+    _, _, out = cli_common._fetch_open_periods(args, vorrat=False)
+    assert [p["period"]["id"] for p in out] == [1, 2]
+    assert not wm.exists()

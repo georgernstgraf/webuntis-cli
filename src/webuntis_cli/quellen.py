@@ -69,6 +69,10 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _BULLET_RE = re.compile(r"^[-*+]\s+(.*)$")
 _PATH_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}")
+# Pipe-Tabellen-Zeile, deren ERSTE Zelle ein ISO-Datum ist (Fix #29):
+# `| 2026-11-06 | … | …` — fuehrender `|` optional, `|` nach der
+# Datumzelle Pflicht (eine nackte `2026-11-06 …`-Zeile ist keine Tabelle).
+_TABLE_ROW_RE = re.compile(r"^\s*\|?\s*(\d{4}-\d{2}-\d{2})\s*\|(.*)$")
 
 # WP2 — Commit-Relevanz aus Pfaden. Abwerten: Prüf-/Verwaltungsdateien
 # und Archive; aufwerten: Unterrichtsmaterial, Aufgaben, README-Listen
@@ -104,10 +108,12 @@ def readme_candidates(repo_path: Path, folders: list[str],
                       when: date) -> list[dict]:
     """Kandidaten aus `<klasse>/README.md`-Datumstabellen (Quelle 1).
 
-    Zwei Formate: Datums-Überschriften (`## YYYY-MM-DD …` mit Bullets
-    darunter) und `- YYYY-MM-DD: text`-Aufgaben-Bullets (auch unter
-    einer `## Aufgaben`-Überschrift). Je Treffer Text + Datei/Zeile als
-    Evidence.
+    Drei Formate: Datums-Überschriften (`## YYYY-MM-DD …` mit Bullets
+    darunter), `- YYYY-MM-DD: text`-Aufgaben-Bullets (auch unter einer
+    `## Aufgaben`-Überschrift) und Pipe-Tabellen-Zeilen, deren erste
+    Zelle das Datum trägt (`| 2026-11-06 | Thema | Aufgabe |`; Text =
+    Zellen ab der zweiten, mit „ — " zusammengefügt). Je Treffer Text
+    + Datei/Zeile als Evidence.
     """
     iso = when.isoformat()
     out: list[dict] = []
@@ -161,6 +167,15 @@ def readme_candidates(repo_path: Path, folders: list[str],
                 out.append(_cand(
                     SOURCE_README, rest,
                     f"{rel}:{i + 1} (Aufgaben-Bullet {iso})"))
+                continue
+            tm = _TABLE_ROW_RE.match(line.strip())
+            if tm and tm.group(1) == iso:
+                cells = [c.strip() for c in tm.group(2).split("|")]
+                text = " — ".join(c for c in cells if c)
+                if text:
+                    out.append(_cand(
+                        SOURCE_README, text,
+                        f"{rel}:{i + 1} (Tabellen-Zeile {iso})"))
     return out
 
 
@@ -310,6 +325,10 @@ def commit_relevance(ci: CommitInfo) -> int:
 
     ≥ 0 = relevant (in den Default-Vorschlag), < 0 = irrelevanter
     Verwaltungs-/Archiv-Commit (fliegt raus, zählt als Evidence).
+
+    Die Relevanz-ENTSCHEIDUNG trifft `commit_relevant` — dort gilt
+    zusätzlich die Veto-Regel für gemischte Commits (Review-Fix #29);
+    deshalb niemals direkt gegen den Roh-Score entscheiden.
     """
     score = 0
     if ci.repo.upper().endswith("-T"):
@@ -322,6 +341,25 @@ def commit_relevance(ci: CommitInfo) -> int:
     return score
 
 
+def commit_relevant(ci: CommitInfo) -> bool:
+    """Relevanz-Entscheidung je Commit (WP2 + Veto-Regel, Review-Fix #29).
+
+    Score ≥ 0 gilt als relevant — AUSSER bei der Veto-Regel: Berührt
+    der Commit mindestens einen abwertenden Pfad (`grading.md`,
+    `*_email.json`, `noten.tsv`, `archiv/`, `SJ*`) UND der Gesamt-Score
+    bleibt ≤ 0 (gemischter Commit: `grading.md` UND `lesson.html`
+    heben sich rechnerisch auf), wird er als irrelevant eingestuft —
+    kein Grading-/Archiv-Commit rutscht in den Default-Vorschlag
+    (WP2-DoD). Reine Content-Commits ohne abwertenden Pfad bleiben
+    auch bei Score 0 relevant; `split_relevant(alle=True)` übersteht
+    das Veto (Debug-Ausnahme `--alle-commits`).
+    """
+    score = commit_relevance(ci)
+    if score > 0:
+        return True
+    return not any(_is_low_path(f) for f in ci.files)
+
+
 def split_relevant(commits: list[CommitInfo],
                    alle: bool = False) -> tuple[list[CommitInfo],
                                                list[CommitInfo]]:
@@ -332,7 +370,7 @@ def split_relevant(commits: list[CommitInfo],
     relevant: list[CommitInfo] = []
     excluded: list[CommitInfo] = []
     for ci in commits:
-        (relevant if commit_relevance(ci) >= 0 else excluded).append(ci)
+        (relevant if commit_relevant(ci) else excluded).append(ci)
     return relevant, excluded
 
 

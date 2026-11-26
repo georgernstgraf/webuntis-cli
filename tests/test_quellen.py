@@ -65,6 +65,59 @@ def test_readme_anderes_datum_kein_treffer(tmp_path):
             repo, _cls_folders("3AAIF", when), when) == []
 
 
+# ----- Pipe-Tabellen-Zeilen (Review-Fix #29) ---------------------------------
+
+def test_readme_pipe_tabelle_erste_zelle_datum(tmp_path):
+    repo = tmp_path / "GRG-X"
+    _readme(repo / "3aaif" / "README.md", """# 3AAIF
+
+| Datum | Thema | Aufgabe |
+|-------|-------|---------|
+| 2026-11-06 | Chi-Quadrat | Datensatz laden |
+| 2026-11-13 | Regression | Folien Teil 2 |
+""")
+    got = quellen.readme_candidates(repo, _cls_folders("3AAIF", D(2026, 11, 6)),
+                                    D(2026, 11, 6))
+    assert len(got) == 1
+    assert got[0]["source"] == "readme"
+    assert got[0]["text"] == "Chi-Quadrat — Datensatz laden"
+    assert re.search(r"README\.md:\d+", got[0]["evidence"])
+    assert "Tabellen-Zeile" in got[0]["evidence"]
+
+
+def test_readme_pipe_tabelle_ohne_abschliessende_pipe(tmp_path):
+    """Zeile ohne abschliessenden `|` (abgeschnittene Tabelle) matcht."""
+    repo = tmp_path / "GRG-X"
+    _readme(repo / "3aaif" / "README.md",
+            "| 2026-11-06 | Border-Box Übung\n")
+    got = quellen.readme_candidates(repo, _cls_folders("3AAIF", D(2026, 11, 6)),
+                                    D(2026, 11, 6))
+    assert len(got) == 1
+    assert got[0]["text"] == "Border-Box Übung"
+
+
+def test_readme_pipe_tabelle_und_bullets_unverändert(tmp_path):
+    """Alle drei Formate nebeneinander: je ein Kandidat — die bestehenden
+    `-`-Bullet- und `##`-Formate verhalten sich unverändert."""
+    repo = tmp_path / "GRG-X"
+    _readme(repo / "4ahwit" / "README.md", """# 4AHWIT
+
+## 2026-11-10__rbasics
+
+- Folien Teil 1
+
+- 2026-11-10: Schulübung fertig machen
+
+| 2026-11-10 | Tabelle-Thema | Aufgabe X |
+""")
+    got = quellen.readme_candidates(repo, _cls_folders("4AHWIT", D(2026, 11, 10)),
+                                    D(2026, 11, 10))
+    assert len(got) == 3
+    assert "Folien Teil 1" in got[0]["text"]          # ##-Überschrift
+    assert "Schulübung fertig machen" in got[1]["text"]  # -Bullet
+    assert got[2]["text"] == "Tabelle-Thema — Aufgabe X"  # Pipe-Tabelle
+
+
 # ----- Quelle 2: Datumsordner ------------------------------------------------
 
 def test_datumsordner_kandidat(tmp_path):
@@ -203,6 +256,52 @@ def test_split_relevant_default_und_alle():
     assert rel == [lesson] and exc == [grading]
     rel_all, exc_all = quellen.split_relevant([grading, lesson], alle=True)
     assert rel_all == [grading, lesson] and exc_all == []
+
+
+# ----- WP2 + Veto-Regel für gemischte Commits (Review-Fix #29) ---------------
+
+def test_veto_gemischter_commit_irrelevant():
+    """grading.md + lesson.html: Score hebt sich auf (0), das Veto
+    stuft trotzdem irrelevant — kein Default-Vorschlag (WP2-DoD)."""
+    mixed = _ci(files=["3aaif/grading.md",
+                       "3aaif/unterricht/KM4-01/lesson.html"],
+                msg="grading + folien")
+    assert quellen.commit_relevance(mixed) == 0
+    assert quellen.commit_relevant(mixed) is False
+    rel, exc = quellen.split_relevant([mixed])
+    assert rel == [] and exc == [mixed]
+
+
+def test_veto_reiner_content_commit_bleibt_relevant():
+    """Kein abwertender Pfad, Score 0: relevant (kein Veto)."""
+    neutral = _ci(files=["3aaif/notes.md"])
+    assert quellen.commit_relevance(neutral) == 0
+    assert quellen.commit_relevant(neutral) is True
+    rel, exc = quellen.split_relevant([neutral])
+    assert rel == [neutral] and exc == []
+
+
+def test_veto_reiner_verwaltungs_commit_irrelevant():
+    admin = _ci(files=["3aaif/grading.md"], msg="noten eingetragen")
+    assert quellen.commit_relevant(admin) is False
+    rel, exc = quellen.split_relevant([admin])
+    assert rel == [] and exc == [admin]
+
+
+def test_veto_gemischt_mit_mehrfach_content_bleibt_relevant():
+    """Score > 0 trotz abwertendem Pfad: kein Veto nötig."""
+    mixed = _ci(files=["3aaif/grading.md",
+                       "3aaif/unterricht/KM4-01/lesson.html",
+                       "3aaif/aufgabe.md"])
+    assert quellen.commit_relevance(mixed) > 0
+    assert quellen.commit_relevant(mixed) is True
+
+
+def test_veto_alle_commits_uebersteht():
+    mixed = _ci(files=["3aaif/grading.md",
+                       "3aaif/unterricht/KM4-01/lesson.html"])
+    rel_all, exc_all = quellen.split_relevant([mixed], alle=True)
+    assert rel_all == [mixed] and exc_all == []
 
 
 # ----- Text-Hygiene ----------------------------------------------------------
