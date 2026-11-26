@@ -3,7 +3,7 @@ type: Pitfalls
 title: Pitfalls
 description: Hard-won knowledge about what does not work and non-obvious constraints.
 tags: [webuntis, pitfalls]
-generated: { by: opencode/knowledge-persistence, at: 2026-11-26T18:26:15Z }
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T21:30:00Z }
 status: stable
 ---
 # Pitfalls
@@ -224,3 +224,18 @@ Read this file carefully before making changes in affected areas.
   nächsten Lauf erneut — bewusst als Obermenge (keine verpassten
   Lücken); Duplikate sind harmlos (Overwrite-Schutz: identischer Text
   ist `unchanged`, kein Write).
+
+- **Nicht jeder `offen`-Subcommand definiert `--json`**: `vorschlag`
+  hat kein `--json` (seine Ausgabe IST JSON bzw. `--tabelle`/`--edit`).
+  Gemeinsame Helfer der offen-Familie lesen Flags deshalb defensiv
+  (`getattr(args, "json", False)` in `_no_open_periods` — ohne das
+  crashte `offen vorschlag --tabelle` im Leerlauf; Live-Befund und Fix
+  2026-11-26, #29). Muster für künftige gemeinsame Helfer.
+
+- **Relevanz-Veto für gemischte Commits**: additiv je Datei-Pfad
+  gescorte Commits (z. B. `grading.md` −2 + `lesson.html` +2 = 0)
+  zählen NICHT als relevant, wenn sie mindestens einen abwertenden
+  Pfad berühren und netto ≤ 0 landen — sonst rutschen Verwaltungs-
+  Commits in den Default-Vorschlag (WP2-DoD). Reine Content-Commits
+  ohne abwertenden Pfad bleiben auch bei Score 0 drin
+  (`commit_relevant` in `quellen.py`, Fix 2026-11-26).

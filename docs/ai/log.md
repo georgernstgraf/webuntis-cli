@@ -1,6 +1,12 @@
 # Knowledge Bundle Log
 
 ## 2026-11-26
+* **Update**: #29 abgeschlossen: Sub-Issues #31–#35 (Quellen-Layer,
+  Kind-Signale, Workflow, Lockstep, Doku) + Review-Fixes (`c2a3081`)
+  und Live-Befund-Fix (`c7ff69f`); [STATE.md](STATE.md) überarbeitet,
+  [HANDOFF.md](HANDOFF.md) auf neue offene Aufgaben (Live-Verifikation
+  der Write-Pfade, Schuldenliste) geprunet, [PITFALLS.md](PITFALLS.md)
+  um 2 Einträge ergänzt (`--json`-Defensivmuster, Relevanz-Veto).
 * **Update**: OKF-Kette abgeschlossen: Skill-Checker konsolidiert
   (opencode-helpers#141, Amenderung `--allow-missing`), [HANDOFF.md](HANDOFF.md)
   auf offene Aufgaben geprunet (5 Erledigt-Blöcke verbatim nach
