@@ -3,43 +3,44 @@ type: State
 title: Project State
 description: Current project status and open threads.
 tags: [webuntis, state]
-generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T18:20:00Z }
 status: stable
 ---
 # Project State
 
-Current status as of 2026-10-14 (Absenzen-Bulk + Absenz-Existenzcheck).
+Current status as of 2026-11-26 (OKF-Kette #141/#30 abgeschlossen).
 
 ## Current Focus
-`absenzen eintragen --von/--bis` (Bulk-Write je gehaltenem Datum,
-Block-Start, Testlauf-Standard) und `absenzen zeigen --absenz-id
---termin-id` (absencedlg-Existenzcheck; funktioniert auch für
-Später-Kommende, die der classreg-Dialog historischer Termine nicht
-listet). Tests 171/171 grün (Unit, Fake-Clients, kein Netz).
+`docs/ai` ist ein konformes OKF-v0.2-Bundle (Envelopes, `index.md`/
+`log.md`, API-Referenz als [webuntis-api.md](webuntis-api.md)); der
+Skill-Checker (opencode-helpers#141) läuft als `tests/test_docs_okf.py`
+im pre-push-Hook. Tests 177/177 grün. Nächstes Ticket: #29 (CLI-Pfade
+für den Lehrstoff-Nachtrag).
 
-## Completed (this cycle, 2026-10-14)
-- [x] `client.get_absence_dialog(absence_id, period_id)`:
-  absencedlg.do ohne Zeit-Parameter, `parse_dojo_viewmodel`,
-  ID-Mismatch → NotFoundError
-- [x] `_absenzen_zeigen_absenz_id`: Dialog-Details + Teilnehmer-Check
-  gegen das classreg-ViewModel (Hinweis bei Nichtlisting, stdout+stderr)
-- [x] `_absenzen_eintragen_bulk`: Matrix-LessonPeriods → Zeitraum-Filter
-  (≤ heute), Gruppierung je Datum auf Block-Start, Testlauf-Liste,
-  Write-Loop mit `--pause` und Ergebnis-Summary
-- [x] Validierung: `--termin-id` kollidiert mit `--von/--bis`
-  (geerbtes `--datum`-Default bleibt erlaubt, s. PITFALLS)
-- [x] Doku: man/wu.1 (zeigen/eintragen + Beispiele), README,
-  DECISIONS, PITFALLS
-- [x] Realer Einsatz: 11 Terminblöcke (2 Lessons) Absenzen für einen
-  später-kommenden Schüler [Details: LOCAL.md], Absenzenprüfung,
-  INFIx-Lehrstoff 13.10. nachgetragen — `offen` 01.09.–14.10.: 3AHWII leer
+## Completed (this cycle, 2026-11-26)
+- [x] OKF-Migration (#30): Envelope auf 8 Konzeptdateien (nur
+  Frontmatter, Inhalt unverändert — `--preserve-from` 1616/1616 Zeilen),
+  `index.md`/`log.md`, `git mv docs/WEBUNTIS_API.md docs/ai/webuntis-api.md`
+- [x] Referenz-Nachzug komplett (E1-Prämisse war unvollständig): auch
+  `README.md`, `src/webuntis_cli/client.py`, `cli_lesson.py`,
+  `cli_raum.py`, `man/wu.1` zeigen jetzt auf `docs/ai/webuntis-api.md`
+  (02ac540); Rest-Treffer in `log.md`/`HISTORY.md` sind historische
+  Origin-Pfade
+- [x] Frischer-Clone-Fall gelöst über Checker-Amenderung
+  `--allow-missing LOCAL.md` (opencode-helpers#141, 6c628e3) statt
+  Test-Stub — Akzeptanz 5 von #30 erfüllt
+- [x] Skill-Checker konsolidiert: einzige Quelle in
+  `opencode-helpers/skills/knowledge-persistence/scripts/okf-check`
+  (generischer Host-Lint, `--rules`, `--allow-missing`); SVN-Kopie in
+  r7924 entfernt; POSTHEORIE-T#28 ersetzt seine Fork durch
+  Skill-Checker + `rules.json`
 
 ## Pending
 - Recording-Session: `lessonKlassen`-Form belegen (read-only).
 - Rate-Limit-Reverse-Engineering inkl. Logging (vom Nutzer gewünscht,
   noch nicht begonnen).
 - Live-Verifikation der Fehlerklassen (Netz/Auth/Server) an echten
-  Endpunkten (siehe #23).
+  Endpunkten (#23).
 - Code-Review ab Fixpunkt.
 
 ## Blockers
@@ -58,6 +59,7 @@ listet). Tests 171/171 grün (Unit, Fake-Clients, kein Netz).
 - JSON-Keys bleiben camelCase (Skill-Parsing); nur Textlabels klein.
 
 ## Next Session Suggestion
-- Recording-Session für `lessonKlassen`; danach Rate-Limit-Logging.
+- #29 umsetzen (CLI-Pfade); danach Recording-Session für
+  `lessonKlassen`, dann Rate-Limit-Logging.
 - Live-Verifikation der Fehlerklassen; Code-Review ab Fixpunkt.
 - Folgeissue #22: `raum suchen` echte Freie-Raum-Suche.
