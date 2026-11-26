@@ -523,8 +523,12 @@ def _no_open_periods(args: argparse.Namespace) -> int:
 
     Used by `offen liste/status/verifizieren/vorschlag/festtexte`: JSON callers
     get `[]`, text callers `(no open periods)`.
+
+    `--json` is optional per subcommand (`vorschlag` has none — its output
+    IS JSON, or a `--tabelle`/`--edit` mode), so read it defensively
+    (#29, live run 2026-11-26).
     """
-    print("[]" if args.json else "(keine offenen Perioden)")
+    print("[]" if getattr(args, "json", False) else "(keine offenen Perioden)")
     return 0
 
 

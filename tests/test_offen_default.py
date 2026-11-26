@@ -63,3 +63,18 @@ def test_meta_ohne_range_wirft():
     args = argparse.Namespace(start=None, end=None)
     with pytest.raises(RuntimeError, match="schoolYear-Range"):
         cli_common._resolve_von_bis(args, c, 24)
+
+
+def test_no_open_periods_ohne_json_flag(capsys):
+    """#29, Live-Befund 2026-11-26: `vorschlag` hat kein --json, aber der
+    Leerlauf-Pfad griff auf args.json zu -> AttributeError. argparse-Namespace
+    ohne json-Attribut muss als Textpfad funktionieren (getattr-Default)."""
+    args = argparse.Namespace()
+    assert cli_common._no_open_periods(args) == 0
+    assert "keine offenen Perioden" in capsys.readouterr().out
+
+
+def test_no_open_periods_json_flag(capsys):
+    args = argparse.Namespace(json=True)
+    assert cli_common._no_open_periods(args) == 0
+    assert capsys.readouterr().out.strip() == "[]"
