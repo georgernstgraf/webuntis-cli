@@ -541,11 +541,27 @@ und
 .B *.stoff.md
 -Stoffabgrenzungen im gemappten Fach-Repo \(em jeweils zum exakten
 Termintag,
-(5) Git-Verlauf des gemappten Fach-Repos im ±Fenster, relevanzgefiltert,
-(6) WebUntis-Modulmarker
+(5) Parallelklassen-Lockstep (WP4): bleibt ein Block ohne eigenen
+Befund aus (1)\(en(4) (bzw. traegt nur Git-/Modulmarker-Kandidaten) und
+hat eine Parallelklasse derselben Lockstep-Gruppe an einem
+ausgerichteten Termin einen Lehrstoff-Text, wird deren bester Kandidat
+als Quelle
+.I parallel
+vor Git uebernommen (Evidence \(dqQuelle: <Klasse> <TT.MM.>, <deren
+Quelle>: <Beleg>\(dq). Grundlage ist die deklarative Tabelle
+.I parallelklassen.json
+(Gruppen aus Klassen + Fach + Offset-Tagen; Offset = wie viele Tage
+die Klasse der Gruppe hinterherhinkt, wirkt in beiden Richtungen;
+Toleranz Standard \(+-2 Tage), Pfad ueberschreibbar per
+.B \-\-parallel-tabelle
+oder Umgebungsvariable
+.IR WEBUNTIS_PARALLELKLASSEN .
+Bestaetigung bleibt Pflicht,
+(6) Git-Verlauf des gemappten Fach-Repos im ±Fenster, relevanzgefiltert,
+(7) WebUntis-Modulmarker
 .RI ( lessonInfo / lessonText )
 als schwaechster Kandidat,
-(7) sonst
+(8) sonst
 .I dummy
 (kein Unterricht im Repo gefunden) bzw.
 .I skipped
@@ -613,6 +629,19 @@ Debug: Relevanz-Filter deaktivieren \(em alle Commits roh im Vorschlag
 .I relevant
 und
 .IR score ).
+.TP
+.B \-\-parallel-tabelle \fIPFAD
+Eigene Parallelklassen-Tabelle (JSON, Lockstep-Gruppen) fuer die
+Quelle
+.IR parallel ;
+ohne Angabe gilt die mitgelieferte
+.IR parallelklassen.json ,
+weiter ueberschreibbar per Umgebungsvariable
+.IR WEBUNTIS_PARALLELKLASSEN .
+Ein explizit angegebener, fehlender oder ungueltiger Pfad ist ein
+Usage-Fehler; ohne verwertbare Tabelle verhaelt sich
+.B vorschlag
+wie ohne Lockstep.
 Vorschlags-Format je Block:
 .IR periodId ,
 .IR topicId ,

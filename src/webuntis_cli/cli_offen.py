@@ -234,12 +234,20 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
     4. README-DatumsTabellen, Datumsordner, Semesterplan und
        *.stoff.md-Stoffabgrenzungen im gemappten Fach-Repo (exakter
        Termintag)
-    5. Git-Verlauf des gemappten Fach-Repos (±Fenster), relevanz-
+    5. Parallelklassen-Lockstep (WP4 #34): bleibt der Block ohne
+       eigenen Befund aus 1-4 (bzw. trägt nur Git-/Modulmarker-
+       Kandidaten), wird der beste Kandidat einer Parallelklasse
+       derselben Lockstep-Gruppe (Tabelle parallelklassen.json,
+       --parallel-tabelle / WEBUNTIS_PARALLELKLASSEN) an einem
+       ausgerichteten Termin (Offset ± Toleranz) als zusätzlicher
+       Kandidat der Quelle "parallel" vor Git übernommen — Bestätigung
+       bleibt Pflicht
+    6. Git-Verlauf des gemappten Fach-Repos (±Fenster), relevanz-
        gefiltert (--alle-commits deaktiviert den Filter)
-    6. WebUntis-Modulmarker (lessonInfo/lessonText) als schwächster
+    7. WebUntis-Modulmarker (lessonInfo/lessonText) als schwächster
        Kandidat (auch für ADDITIONAL_PERIOD-Blöcke — deren Modulmarker,
        z. B. "Theorie", ist die erwartete Textquelle)
-    7. sonst: dummy bzw. skipped
+    8. sonst: dummy bzw. skipped
 
     WP5 (#33): `--tabelle` gibt statt des JSON eine deterministische
     Markdown-Tabelle aus (stdout tabellenrein); `--edit` bestätigt je
@@ -277,6 +285,15 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
         usage_error(args, "--edit ist interaktiv, aber stdin ist kein TTY "
                           "— Batch-JSON stattdessen per Skill/Agent bauen")
 
+    # WP4 (#34): Parallelklassen-Tabelle früh laden (Flag > Umgebungs-
+    # variable > mitgelieferte Datei) — ein explizit falscher Pfad ist
+    # ein Usage-Fehler, bevor irgendein Netz-Call passiert.
+    try:
+        lockstep = quellen.load_lockstep_tabelle(
+            getattr(args, "parallel_tabelle", None))
+    except (OSError, ValueError) as exc:
+        usage_error(args, f"Parallelklassen-Tabelle unlesbar: {exc}")
+
     c, sy, periods = _fetch_open_periods(args)
     if not periods:
         return _no_open_periods(args)
@@ -299,6 +316,7 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
 
     blocks_out: list[dict] = []
     skipped: list[dict] = []
+    verarbeitet: list[tuple[dict, list[str]]] = []
     entry_cache: dict[tuple[int, str], list[dict]] = {}
     for key, block_periods in blocks.items():
         p0 = block_periods[0]
@@ -457,15 +475,48 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
                     })
 
         entry["candidates"] = candidates
-        if candidates:
-            entry["source"] = candidates[0]["source"]
-            entry["proposedText"] = candidates[0]["text"]
+        verarbeitet.append((entry, repos))
+
+    # WP4 (#34): Parallelklassen-Lockstep — Blöcke ohne eigenen Befund
+    # (bzw. nur mit Git-/Modulmarker-Kandidaten) aus einer Parallelklasse
+    # derselben Gruppe speisen. ZUSÄTZLICHER Kandidat, kein Überschreiben:
+    # eigene Befunde (PARALLEL_BLOCKING) verdrängen die Fremdklasse immer;
+    # vor git/untis einsortiert, weil der Text aus einer FREMDEN Klasse
+    # stammt und nur der ausgerichtete Termin übereinstimmen muss. Die
+    # Befund-Blöcke werden VOR den Einfügungen gesammelt (keine Ketten).
+    if lockstep.gruppen:
+        funde = [(e["class"], e["subject"], e["date"],
+                  e["candidates"][0])
+                 for e, _ in verarbeitet if e["candidates"]]
+        for entry, _repos in verarbeitet:
+            cands = entry["candidates"]
+            if any(c.get("source") in quellen.PARALLEL_BLOCKING
+                   for c in cands):
+                continue
+            par = quellen.parallel_candidate(
+                lockstep, entry["class"], entry["subject"],
+                entry["date"], funde)
+            if not par:
+                continue
+            idx = len(cands)
+            for i, c in enumerate(cands):
+                if c.get("source") in (quellen.SOURCE_GIT,
+                                       quellen.SOURCE_UNTIS):
+                    idx = i
+                    break
+            cands.insert(idx, par)
+
+    for entry, repos in verarbeitet:
+        if entry["candidates"]:
+            entry["source"] = entry["candidates"][0]["source"]
+            entry["proposedText"] = entry["candidates"][0]["text"]
             blocks_out.append(entry)
         elif repos:
             # kein Kandidat, aber gemappt: dummy (kein Unterricht gefunden)
             entry["source"] = quellen.SOURCE_DUMMY
             entry["proposedText"] = (
-                f"(kein Unterricht gefunden für {cls} am {d})"
+                f"(kein Unterricht gefunden für {entry['class']} "
+                f"am {entry['date']})"
             )
             blocks_out.append(entry)
         else:
@@ -474,8 +525,8 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             entry["proposedText"] = None
             warn = entry.pop("warning", None)
             msg = (
-                f"Fach '{subj}' nicht in SUBJECT_REPO_MAP und keine "
-                "Supplierung — in src/webuntis_cli/client.py ergänzen "
+                f"Fach '{entry['subject']}' nicht in SUBJECT_REPO_MAP und "
+                "keine Supplierung — in src/webuntis_cli/client.py ergänzen "
                 "oder Text manuell formulieren"
             )
             entry["warning"] = msg if warn is None else f"{warn}; {msg}"

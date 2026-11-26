@@ -14,6 +14,7 @@ from webuntis_cli import cli_offen
 from webuntis_cli import client as client_mod
 from webuntis_cli import gitlog
 from webuntis_cli import quellen
+from webuntis_cli.errors import UsageError
 
 
 # ----- entry_is_supplier (reine Funktion) --------------------------------
@@ -495,3 +496,151 @@ def test_untis_marker_null_bleibt_dummy(vorschlag_env, capsys):
     state["periods"] = [raw]
     rc, out = _run(state, args, capsys)
     assert out["blocks"][0]["source"] == "dummy"
+
+
+# ----- Parallelklassen-Lockstep (WP4, Issue #34) -----------------------------
+
+LOCKSTEP_POS = {
+    "gruppen": [{
+        "name": "POS-Theorie",
+        "fach": "POS",
+        "klassen": ["3BAIF", "3CAIF"],
+        "offsetTage": {"3BAIF": 0, "3CAIF": 0},
+    }],
+}
+
+
+def _lockstep_datei(tmp_path, data=LOCKSTEP_POS):
+    p = tmp_path / "parallelklassen.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return str(p)
+
+
+def test_parallel_kandidat_fuellt_dummy_block(vorschlag_env, capsys,
+                                              tmp_path):
+    """3BAIF/POS1 am 13.11. ohne eigenen Befund -> Parallel-Kandidat aus
+    3CAIF am 11.11. (Toleranz ±2 Tage) statt dummy."""
+    state, args = vorschlag_env
+    args.parallel_tabelle = _lockstep_datei(tmp_path)
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3CAIF", "2026-11-11"): [
+            _Fixed("GRG-POSTHEORIE", "a" * 40, "2026-11-11",
+                   "bipartite graphen", ["3caif/km4.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(1, 11, "3BAIF", 201, "POS1", "POS Theorie",
+                    "2026-11-13T08:00", lsid=910),
+        _raw_period(2, 12, "3CAIF", 202, "POS1", "POS Theorie",
+                    "2026-11-11T08:00", lsid=911),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert rc == 0
+    blocks = {b["class"]: b for b in out["blocks"]}
+    b3baif = blocks["3BAIF"]
+    assert b3baif["source"] == "parallel"
+    assert b3baif["proposedText"] == "bipartite graphen"
+    cand = b3baif["candidates"][0]
+    assert cand["source"] == "parallel"
+    assert cand["evidence"].startswith("Quelle: 3CAIF 11.11., git:")
+
+
+def test_parallel_kandidat_vor_git(vorschlag_env, capsys, tmp_path):
+    """Parallel-Kandidat schlägt den Git-Kandidaten (fremde Klasse,
+    ausgerichteter Termin) — bleibt aber eigener Kandidat je Block."""
+    state, args = vorschlag_env
+    args.parallel_tabelle = _lockstep_datei(tmp_path)
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3BAIF", "2026-11-13"): [
+            _Fixed("GRG-POSTHEORIE", "b" * 40, "2026-11-08",
+                   "altes thema", ["3baif/km3.md"]),
+        ],
+        ("3CAIF", "2026-11-11"): [
+            _Fixed("GRG-POSTHEORIE", "a" * 40, "2026-11-11",
+                   "bipartite graphen", ["3caif/km4.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(1, 11, "3BAIF", 201, "POS1", "POS Theorie",
+                    "2026-11-13T08:00", lsid=910),
+        _raw_period(2, 12, "3CAIF", 202, "POS1", "POS Theorie",
+                    "2026-11-11T08:00", lsid=911),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = [b for b in out["blocks"] if b["class"] == "3BAIF"][0]
+    assert [c["source"] for c in block["candidates"]] == \
+        ["parallel", "git"]
+    assert block["source"] == "parallel"
+    assert block["proposedText"] == "bipartite graphen"
+    # Der Git-Kandidat bleibt als eigener Befund erhalten
+    assert block["candidates"][1]["text"] == "altes thema"
+
+
+def test_repo_datumskandidaten_blockieren_parallel(vorschlag_env, capsys,
+                                                   tmp_path):
+    """Eigene Datums-Quellen (readme) verdrängen die Parallelklasse —
+    kein zusätzlicher Parallel-Kandidat."""
+    state, args = vorschlag_env
+    args.parallel_tabelle = _lockstep_datei(tmp_path)
+    state["client"] = _FakeClient({})
+    state["repo_candidates"] = [
+        {"source": "readme", "text": "Border-Box Übung",
+         "evidence": "GRG-POSTHEORIE/3baif/README.md:12"},
+    ]
+    state["commits"] = {
+        ("3CAIF", "2026-11-11"): [
+            _Fixed("GRG-POSTHEORIE", "a" * 40, "2026-11-11",
+                   "bipartite graphen", ["3caif/km4.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(1, 11, "3BAIF", 201, "POS1", "POS Theorie",
+                    "2026-11-13T08:00", lsid=910),
+        _raw_period(2, 12, "3CAIF", 202, "POS1", "POS Theorie",
+                    "2026-11-11T08:00", lsid=911),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = [b for b in out["blocks"] if b["class"] == "3BAIF"][0]
+    assert [c["source"] for c in block["candidates"]] == ["readme"]
+    assert block["proposedText"] == "Border-Box Übung"
+
+
+def test_ohne_tabelle_kein_parallel_verhalten(vorschlag_env, capsys,
+                                              tmp_path):
+    """Regression: leere Tabelle -> 3BAIF bleibt dummy wie nach #33."""
+    state, args = vorschlag_env
+    args.parallel_tabelle = _lockstep_datei(tmp_path, {"gruppen": []})
+    state["client"] = _FakeClient({})
+    state["periods"] = [
+        _raw_period(1, 11, "3BAIF", 201, "POS1", "POS Theorie",
+                    "2026-11-13T08:00", lsid=910),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert out["blocks"][0]["source"] == "dummy"
+    assert out["blocks"][0]["candidates"] == []
+
+
+def test_kein_gruppen_match_bleibt_dummy(vorschlag_env, capsys, tmp_path):
+    """Regression: Klassen außerhalb jeder Gruppe bleiben unverändert."""
+    state, args = vorschlag_env
+    args.parallel_tabelle = _lockstep_datei(tmp_path)
+    state["client"] = _FakeClient({})
+    state["periods"] = [
+        _raw_period(1, 11, "3ZZZZT", 201, "POS1", "POS Theorie",
+                    "2026-11-13T08:00", lsid=910),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert out["blocks"][0]["source"] == "dummy"
+
+
+def test_ungueltige_parallel_tabelle_ist_usage_fehler(vorschlag_env,
+                                                     capsys, tmp_path):
+    state, args = vorschlag_env
+    args.parallel_tabelle = str(tmp_path / "fehlt.json")
+    state["client"] = _FakeClient({})
+    state["periods"] = []
+    with pytest.raises(UsageError) as excinfo:
+        cli_offen.cmd_offen_vorschlag(args)
+    assert "Parallelklassen-Tabelle" in str(excinfo.value)

@@ -1,0 +1,25 @@
+{
+  "_hinweis": "Parallelklassen-Lockstep (WP4, #34): Gruppen aus Klassen + Fach + Offset-Tagen. offsetTage = wie viele Tage hinkt die Klasse der Gruppe hinterher (wirksames Gruppendatum = Termin - Offset); 'y ist 3-4 Tage voraus' heisst: x traegt Offset 4. Treffer, wenn die Gruppendaten innerhalb von toleranzTagen liegen (Standard 2). Mitglieder sind 'KLASSE' oder 'KLASSE/FACHSUFFIX' (z. B. PMMx/PMMy), exakt wie in WebUntis. Pfad ueberschreibbar per --parallel-tabelle oder Umgebungsvariable WEBUNTIS_PARALLELKLASSEN. 4AHWIT ist doppelt eingetragen (Fach-Suffix PMMx/PMMy und Klassen-Split _X/_Y), damit die Gruppe beide Namenswelten in WebUntis abdeckt.",
+  "toleranzTage": 2,
+  "gruppen": [
+    {
+      "name": "POS-Theorie",
+      "fach": "POS",
+      "klassen": ["3BAIF", "3CAIF"],
+      "offsetTage": {"3BAIF": 0, "3CAIF": 0}
+    },
+    {
+      "name": "PMM-4AHWIT",
+      "fach": "PMM",
+      "klassen": ["4AHWIT/PMMx", "4AHWIT/PMMy", "4AHWIT_X", "4AHWIT_Y"],
+      "offsetTage": {"4AHWIT/PMMx": 4, "4AHWIT/PMMy": 0,
+                     "4AHWIT_X": 4, "4AHWIT_Y": 0}
+    },
+    {
+      "name": "WMC-3-Jahrgang",
+      "fach": "WMC",
+      "klassen": ["3AAIF", "3BAIF", "3CAIF"],
+      "offsetTage": {}
+    }
+  ]
+}

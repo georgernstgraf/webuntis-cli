@@ -660,6 +660,12 @@ def main() -> int:
     off_vorschlag.add_argument(
         "--ausgabe", dest="ausgabe", default=None,
         help="Zieldatei der bestätigten Batch-JSON (nur mit --edit)")
+    off_vorschlag.add_argument(
+        "--parallel-tabelle", dest="parallel_tabelle", default=None,
+        help="Pfad zu einer eigenen Parallelklassen-Tabelle (JSON, "
+             "Lockstep-Gruppen für Quelle 'parallel'); Default: "
+             "mitgelieferte parallelklassen.json, weiter überschreibbar "
+             "per Umgebungsvariable WEBUNTIS_PARALLELKLASSEN")
     off_vorschlag.set_defaults(func=cmd_offen_vorschlag)
     off_eintragen = off_sub.add_parser(
         "eintragen", help="bestätigte Lehrstoffe aus Datei eintragen (Write)",
