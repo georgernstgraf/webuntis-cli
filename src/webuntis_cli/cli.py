@@ -619,11 +619,18 @@ def main() -> int:
     off_vorschlag = off_sub.add_parser(
         "vorschlag",
         help="Vorschlag-JSON aus Git-Logs bauen (Testlauf, für Skill/Agent)",
-        description="Lädt offene Perioden + Commits/Diffs je Block und gibt "
-                    "Vorschlag-JSON aus (blocks + skipped). Schreibt nichts. "
-                    "Texte prüfen/bestätigen, dann `offen eintragen --datei`.")
+        description="Lädt offene Perioden + Kandidaten aus allen "
+                    "Textquellen (README-Tabellen, Datumsordner, "
+                    "Semesterplan, Stoffabgrenzungen, Commits) je Block "
+                    "und gibt Vorschlag-JSON aus (blocks + skipped). "
+                    "Schreibt nichts. Texte prüfen/bestätigen, dann "
+                    "`offen eintragen --datei`.")
     _add_von_bis(off_vorschlag, required=False, schuljahr_default=True)
     _add_school_year_arg(off_vorschlag)
+    off_vorschlag.add_argument(
+        "--alle-commits", dest="alle_commits", action="store_true",
+        help="Debug: Relevanz-Filter aus, alle Commits roh im Vorschlag "
+             "(Default: Grading-/Archiv-Commits sind ausgefiltert)")
     off_vorschlag.set_defaults(func=cmd_offen_vorschlag)
     off_eintragen = off_sub.add_parser(
         "eintragen", help="bestätigte Lehrstoffe aus Datei eintragen (Write)",

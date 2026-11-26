@@ -502,12 +502,54 @@ Klassen-Stundenplan erkannt und bekommt den Festtext
 Die Supplierung hat Vorrang vor dem Git-Verlauf: sonst landet fremder
 Klassenstoff im Vorschlag (Beispiel: fachfremde Supplierung in einer
 Klasse, deren Fach auf ein GRG-Repo gemappt ist),
-(4) Git-Verlauf des gemappten Fach-Repos fuer genau diesen Tag,
-(5) sonst
+(4) README-Datumstabellen
+.RI ( <klasse>/README.md :
+Ueberschriften
+.B ##\ YYYY-MM-DD
+mit Aufgabenlisten darunter sowie
+.B \-\- YYYY-MM-DD:
+-Aufgaben-Bullets), Datumsordner
+.RI ( <klasse>/YYYY-MM-DD*/ ),
+Semesterplaene
+.RI ( lehrplan/**/*semesterplan*.md )
+und
+.B *.stoff.md
+-Stoffabgrenzungen im gemappten Fach-Repo \(em jeweils zum exakten
+Termintag,
+(5) Git-Verlauf des gemappten Fach-Repos im ±Fenster, relevanzgefiltert,
+(6) WebUntis-Modulmarker
+.RI ( lessonInfo / lessonText )
+als schwaechster Kandidat,
+(7) sonst
 .I dummy
 (kein Unterricht im Repo gefunden) bzw.
 .I skipped
 (weder Repo-Mapping noch Supplierung noch EVENT).
+Je Block zusaetzlich
+.IR candidates :
+eine nach Quellen-Prioritaet geordnete Liste
+.RI [ { source ", " text ", " evidence }, " ...] ,
+beste Quelle zuerst \(em
+.I proposedText
+und
+.I source
+bleiben der beste Kandidat. Irrelevante Commits
+.RI ( grading.md ,
+.B *_email.json ,
+.BR noten.tsv ,
+.BR archiv/ ,
+.BR SJ* ,
+-T-Companion-Repos) sind im Default-Vorschlag ausgefiltert; die Anzahl
+der Ausgeschlossenen steht im Git-Kandidat-Evidence.
+.TP
+.B \-\-alle-commits
+Debug: Relevanz-Filter deaktivieren \(em alle Commits roh im Vorschlag
+(jedes
+.I commits
+-Element traegt zusaetzlich
+.I relevant
+und
+.IR score ).
 Vorschlags-Format je Block:
 .IR periodId ,
 .IR topicId ,

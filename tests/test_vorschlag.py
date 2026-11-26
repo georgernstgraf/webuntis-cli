@@ -13,6 +13,7 @@ import pytest
 from webuntis_cli import cli_offen
 from webuntis_cli import client as client_mod
 from webuntis_cli import gitlog
+from webuntis_cli import quellen
 
 
 # ----- entry_is_supplier (reine Funktion) --------------------------------
@@ -74,8 +75,9 @@ def test_pmm_prefix_matchet_varianten():
 _Fixed = namedtuple("_Fixed", "repo hash date message files")
 
 
-def _raw_period(pid, topic_id, cls, cls_id, subj, subj_long, dt_start, lsid):
-    return {
+def _raw_period(pid, topic_id, cls, cls_id, subj, subj_long, dt_start, lsid,
+                lesson_info=None):
+    raw = {
         "topicId": topic_id,
         "topicNeeded": True,
         "absCheckNeeded": False,
@@ -87,6 +89,9 @@ def _raw_period(pid, topic_id, cls, cls_id, subj, subj_long, dt_start, lsid):
             "subject": {"el": {"nameShort": subj, "name": subj_long}},
         },
     }
+    if lesson_info is not None:
+        raw["period"]["lessonInfo"] = lesson_info
+    return raw
 
 
 class _FakeClient:
@@ -138,8 +143,12 @@ def vorschlag_env(monkeypatch):
     def diff_by(repo, hash_, **kw):
         return f"diff-{hash_[:6]}"
 
+    def repo_candidates(cls, when, repos, **kw):
+        return state.get("repo_candidates", [])
+
     monkeypatch.setattr(gitlog, "get_commits_for_class", commits_for)
     monkeypatch.setattr(gitlog, "get_commit_diff_by_name", diff_by)
+    monkeypatch.setattr(quellen, "collect_repo_candidates", repo_candidates)
 
     args = argparse.Namespace(start=None, end=None, school_year_id=None,
                               json=True)
@@ -329,3 +338,160 @@ def test_entry_event_text_nur_events():
             {"current": {"type": "INFO", "longName": "Lehrausgang"}}]}) \
         == "Lehrausgang"
     assert client_mod.entry_event_text({"type": "EVENT"}) == "Veranstaltung"
+
+
+# ----- candidates-Struktur + Relevanz-Filter (Issue #31) -------------------
+
+def test_gitblock_hat_candidates_struktur(vorschlag_env, capsys):
+    """Git-Block: candidates enthält den Git-Kandidaten; proposedText
+    und source entsprechen dem besten Kandidaten."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3AAIFI", "2026-09-08"): [_Fixed("GRG-WMC", "a" * 40,
+                                          "2026-09-08", "thema tag1",
+                                          ["a.md"])],
+    }
+    state["periods"] = [
+        _raw_period(1, 11, "3AAIFI", 101, "WMC_1", "Medieninformatik",
+                    "2026-09-08T08:00", lsid=900),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert rc == 0
+    block = out["blocks"][0]
+    assert block["source"] == "git"
+    assert [c["source"] for c in block["candidates"]] == ["git"]
+    assert block["candidates"][0]["text"] == "thema tag1"
+    assert "evidence" in block["candidates"][0]
+    assert block["proposedText"] == block["candidates"][0]["text"]
+
+
+def test_repo_kandidaten_stehen_vor_git(vorschlag_env, capsys):
+    """README-/Ordner-Kandidaten schlagen den Git-Kandidaten."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    state["repo_candidates"] = [
+        {"source": "readme", "text": "Border-Box Übung",
+         "evidence": "GRG-WMC/3aaif/README.md:12"},
+        {"source": "ordner", "text": "border_box",
+         "evidence": "GRG-WMC/3aaif/2026-10-13_border_box/"},
+    ]
+    state["commits"] = {
+        ("3AAIFI", "2026-10-13"): [_Fixed("GRG-WMC", "b" * 40,
+                                          "2026-10-13", "css commit",
+                                          ["3aaif/x.md"])],
+    }
+    state["periods"] = [
+        _raw_period(3, 33, "3AAIFI", 101, "WMC_1", "Medieninformatik",
+                    "2026-10-13T08:00", lsid=902),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = out["blocks"][0]
+    assert [c["source"] for c in block["candidates"]] == \
+        ["readme", "ordner", "git"]
+    assert block["source"] == "readme"
+    assert block["proposedText"] == "Border-Box Übung"
+    # Commits bleiben (Skill liest Diffs), sind aber nicht proposedText
+    assert block["commits"][0]["message"] == "css commit"
+
+
+def test_grading_commit_fliegt_raus_unterricht_bleibt(
+        vorschlag_env, capsys):
+    """Relevanz-Filter: Grading-Commit raus, Unterrichts-Commit bleibt."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3AAIFI", "2026-11-17"): [
+            _Fixed("GRG-WMC", "c" * 40, "2026-11-16", "grading erledigt",
+                   ["3aaif/grading.md"]),
+            _Fixed("GRG-WMC", "d" * 40, "2026-11-16", "km4 folien",
+                   ["3aaif/unterricht/KM4-01/klein.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(4, 44, "3AAIFI", 101, "WMC_1", "Medieninformatik",
+                    "2026-11-17T08:00", lsid=903),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = out["blocks"][0]
+    assert block["proposedText"] == "km4 folien"
+    git_cand = [c for c in block["candidates"]
+                if c["source"] == "git"][0]
+    assert "1 irrelevante ausgeschlossen" in git_cand["evidence"]
+    rel_flags = {cd["message"]: cd["relevant"] for cd in block["commits"]}
+    assert rel_flags == {"grading erledigt": False, "km4 folien": True}
+
+
+def test_alle_commits_deaktiviert_filter(vorschlag_env, capsys):
+    """--alle-commits: Grading-Commit erscheint wieder im Vorschlag."""
+    state, args = vorschlag_env
+    args.alle_commits = True
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3AAIFI", "2026-11-17"): [
+            _Fixed("GRG-WMC", "c" * 40, "2026-11-16", "grading erledigt",
+                   ["3aaif/grading.md"]),
+            _Fixed("GRG-WMC", "d" * 40, "2026-11-16", "km4 folien",
+                   ["3aaif/unterricht/KM4-01/klein.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(5, 55, "3AAIFI", 101, "WMC_1", "Medieninformatik",
+                    "2026-11-17T08:00", lsid=904),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = out["blocks"][0]
+    assert block["proposedText"] == "grading erledigt; km4 folien"
+    git_cand = [c for c in block["candidates"]
+                if c["source"] == "git"][0]
+    assert "--alle-commits" in git_cand["evidence"]
+
+
+def test_alle_irrelevant_warnung_und_dummy(vorschlag_env, capsys):
+    """Nur irrelevante Commits: kein Git-Kandidat, Warning + dummy."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    state["commits"] = {
+        ("3AAIFI", "2026-11-17"): [
+            _Fixed("GRG-WMC-T", "e" * 40, "2026-11-16", "noten tsv fix",
+                   ["noten.tsv"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(6, 66, "3AAIFI", 101, "WMC_1", "Medieninformatik",
+                    "2026-11-17T08:00", lsid=905),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = out["blocks"][0]
+    assert block["source"] == "dummy"
+    assert "irrelevante" in block.get("warning", "")
+    assert block["candidates"] == []
+
+
+def test_untis_marker_wird_schwaechster_kandidat(vorschlag_env, capsys):
+    """Kein Repo-Befund, aber lessonInfo im Perioden-Payload -> Kandidat
+    'untis' statt dummy."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    state["periods"] = [
+        _raw_period(7, 77, "3BAIFI", 102, "POS1", "POS Grundlagen",
+                    "2026-11-13T08:00", lsid=906, lesson_info="Graphentheorie"),
+    ]
+    rc, out = _run(state, args, capsys)
+    block = out["blocks"][0]
+    assert block["source"] == "untis"
+    assert block["proposedText"] == "Graphentheorie"
+    assert block["candidates"][0]["source"] == "untis"
+
+
+def test_untis_marker_null_bleibt_dummy(vorschlag_env, capsys):
+    """lessonInfo JSON-null (nicht fehlend) -> kein Crash, dummy bleibt."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({})
+    raw = _raw_period(8, 88, "3BAIFI", 102, "POS1", "POS Grundlagen",
+                      "2026-11-13T08:00", lsid=907)
+    raw["period"]["lessonInfo"] = None
+    raw["period"]["lessonText"] = None
+    state["periods"] = [raw]
+    rc, out = _run(state, args, capsys)
+    assert out["blocks"][0]["source"] == "dummy"

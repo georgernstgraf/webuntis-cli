@@ -70,16 +70,20 @@ def _advance_year(class_name: str) -> str | None:
 def resolve_class_folders(class_name: str) -> list[str]:
     """Return all folder variants to search for a class.
 
-    Includes the bare name plus _X/_Y/_Z split-group suffixes.
-    Generates lowercase base (most repos, e.g. '5ahwii_Y/') and
-    uppercase base (GRG-POSTHEORIE, e.g. '6ACIF/'). Group suffix
-    is always uppercase.
+    Includes the bare name plus _X/_Y/_Z split-group suffixes (e.g.
+    '5ahwii_Y/') and the lowercase hyphen variant used by some repos
+    (e.g. GRG-PMM: '4ahwit-x/'). Generates lowercase base (most repos)
+    and uppercase base (GRG-POSTHEORIE, e.g. '6ACIF/'). Group suffix
+    is always uppercase for the underscore style.
     """
     variants: list[str] = []
     for base in (class_name.lower(), class_name.upper()):
         variants.append(base + "/")
         for grp in ("_X", "_Y", "_Z"):
             variants.append(base + grp + "/")
+    low = class_name.lower()
+    for grp in ("-x", "-y", "-z"):
+        variants.append(low + grp + "/")
     return variants
 
 

@@ -136,6 +136,11 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
     den Commits genau dieses Datums. Blockpartner am selben Tag
     (Doppelperiode) werden vom Server mit-aktualisiert.
 
+    Je Block zusätzlich `candidates: [{source, text, evidence}, ...]`
+    — alle Textquellen geordnet nach Priorität, beste Quelle zuerst;
+    `proposedText`/`source` bleiben (Kompatibilität) der beste
+    Kandidat.
+
     Textquellen in Priorität:
     1. Festtext (FIXED_TEXT_SUBJECTS: SS, BESP)
     2. Nicht-Unterrichts-Block (EVENT, z. B. Lehrausgang) — Label
@@ -144,9 +149,16 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
        oder substitutionText) -> SUPPLIER_TEXT (auch supplierene
        Perioden verpflichten zur Lehrstoff-Eintragung); Vorrang vor
        Git, weil fremder Klassenstoff sonst in den Vorschlag rutscht
-    4. Git-Verlauf des gemappten Fach-Repos für genau diesen Tag
-    5. sonst: dummy bzw. skipped
+    4. README-DatumsTabellen, Datumsordner, Semesterplan und
+       *.stoff.md-Stoffabgrenzungen im gemappten Fach-Repo (exakter
+       Termintag)
+    5. Git-Verlauf des gemappten Fach-Repos (±Fenster), relevanz-
+       gefiltert (--alle-commits deaktiviert den Filter)
+    6. WebUntis-Modulmarker (lessonInfo/lessonText) als schwächster
+       Kandidat
+    7. sonst: dummy bzw. skipped
     """
+    from webuntis_cli import quellen
     from webuntis_cli.client import (
         SUPPLIER_TEXT,
         FIXED_TEXT_SUBJECTS,
@@ -163,7 +175,12 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
     if not periods:
         return _no_open_periods(args)
 
-    summaries = [_period_summary(p) for p in periods]
+    alle_commits = getattr(args, "alle_commits", False)
+    summaries = []
+    for p in periods:
+        s = _period_summary(p)
+        s["_untis_marker"] = quellen.untis_marker(p)
+        summaries.append(s)
     # Tages-Blöcke: (lsId, Datum) — Fallback (Klasse, Fach, Datum) nur
     # ohne lsId. NICHT über die Jahrgangs-lsId gruppieren: der Text ist
     # tagesbezogen, ein PUT je Block-Partner am selben Tag reicht.
@@ -204,84 +221,128 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             entry["warning"] = "kein dtRange.end in open-periods-Payload"
         entry["start"] = start_iso
         entry["end"] = end_iso
+        entry["commits"] = []
+        candidates: list[dict] = []
+        repos: list[str] = []
 
         if subj in FIXED_TEXT_SUBJECTS:
-            entry["source"] = "fixed"
-            entry["proposedText"] = FIXED_TEXT_SUBJECTS[subj]
-            entry["commits"] = []
-            blocks_out.append(entry)
-            continue
+            candidates.append({
+                "source": quellen.SOURCE_FIXED,
+                "text": FIXED_TEXT_SUBJECTS[subj],
+                "evidence": "Festtext-Fach (FIXED_TEXT_SUBJECTS)",
+            })
 
         # Supplierung/EVENT VOR der Git-Suche prüfen: Ist GRG nur
         # eingesprungen, darf fremder Klassenstoff nicht in den Vorschlag
         # (Beispiel: 1AHWII/INFIx, regulär bei SCS — das Fach-Repo
         # liefert trotzdem Commits zur Klasse, weil INFI auf GRG-INFI
         # gemappt ist). Ein Stundenplan-Call je Klasse+Tag (gecacht).
-        cls_id = p0.get("classId")
-        day_entry: dict | None = None
-        if cls_id is not None:
-            cache_key = (cls_id, d)
-            if cache_key not in entry_cache:
-                try:
-                    entry_cache[cache_key] = c.get_day_entries(
-                        cls_id, d, school_year_id=sy)
-                except Exception as e:  # Netz/Rechte: konservativ weiter
-                    entry_cache[cache_key] = []
-                    entry.setdefault(
-                        "warning", f"Stundenplan-Check fehlgeschlagen: {e}")
-            for e in entry_cache[cache_key]:
-                if p0["periodId"] in (e.get("ids") or []):
-                    day_entry = e
-                    break
+        else:
+            cls_id = p0.get("classId")
+            day_entry: dict | None = None
+            if cls_id is not None:
+                cache_key = (cls_id, d)
+                if cache_key not in entry_cache:
+                    try:
+                        entry_cache[cache_key] = c.get_day_entries(
+                            cls_id, d, school_year_id=sy)
+                    except Exception as e:  # Netz/Rechte: konservativ weiter
+                        entry_cache[cache_key] = []
+                        entry.setdefault(
+                            "warning",
+                            f"Stundenplan-Check fehlgeschlagen: {e}")
+                for e in entry_cache[cache_key]:
+                    if p0["periodId"] in (e.get("ids") or []):
+                        day_entry = e
+                        break
 
-        event_text = entry_event_text(day_entry)
-        if event_text:
-            entry["source"] = "event"
-            entry["commits"] = []
-            entry["proposedText"] = event_text
-            blocks_out.append(entry)
-            continue
-
-        if day_entry is not None and entry_is_supplier(day_entry):
-            entry["commits"] = []
-            entry["source"] = "supplier"
-            entry["proposedText"] = SUPPLIER_TEXT
-            blocks_out.append(entry)
-            continue
-
-        repos = repos_for_subject(subj)
-        commits: list = []
-        if repos:
-            commits = get_commits_for_class(
-                cls, date.fromisoformat(d), repo_filter=repos,
-            )
-
-        if commits:
-            commit_data: list[dict] = []
-            for ci in commits:
-                commit_data.append({
-                    "repo": ci.repo,
-                    "hash": ci.hash,
-                    "date": ci.date,
-                    "message": ci.message,
-                    "files": ci.files[:5],
-                    "diff": get_commit_diff_by_name(ci.repo, ci.hash),
+            event_text = entry_event_text(day_entry)
+            if event_text:
+                candidates.append({
+                    "source": quellen.SOURCE_EVENT,
+                    "text": event_text,
+                    "evidence": "EVENT-Label im Klassen-Stundenplan",
                 })
-            entry["commits"] = commit_data
-            entry["source"] = "git"
-            msgs = [cd["message"] for cd in commit_data if cd["message"]]
+            elif day_entry is not None and entry_is_supplier(day_entry):
+                candidates.append({
+                    "source": quellen.SOURCE_SUPPLIER,
+                    "text": SUPPLIER_TEXT,
+                    "evidence": "Supplierung im Klassen-Stundenplan "
+                                "(ADDED/removed/substitutionText)",
+                })
+            else:
+                repos = repos_for_subject(subj)
+                # Repo-Datei-Quellen (exakter Termintag), priorisiert
+                candidates.extend(quellen.collect_repo_candidates(
+                    cls, date.fromisoformat(d), repos))
+                commits = get_commits_for_class(
+                    cls, date.fromisoformat(d), repo_filter=repos,
+                )
+                relevant, excluded = quellen.split_relevant(
+                    commits, alle=alle_commits)
+                if commits:
+                    commit_data: list[dict] = []
+                    rel_set = {id(ci) for ci in relevant}
+                    for ci in commits:
+                        commit_data.append({
+                            "repo": ci.repo,
+                            "hash": ci.hash,
+                            "date": ci.date,
+                            "message": ci.message,
+                            "files": ci.files[:5],
+                            "diff": get_commit_diff_by_name(
+                                ci.repo, ci.hash),
+                            "relevant": id(ci) in rel_set,
+                            "score": quellen.commit_relevance(ci),
+                        })
+                    entry["commits"] = commit_data
+                if relevant:
+                    msgs = [ci.message for ci in relevant if ci.message]
+                    evidence = (
+                        f"{len(relevant)} relevante Commit(s); "
+                        f"{len(excluded)} irrelevante ausgeschlossen "
+                        "(Relevanz-Filter)"
+                    )
+                    if alle_commits:
+                        evidence = (
+                            f"alle {len(commits)} Commit(s) "
+                            "(--alle-commits, Filter deaktiviert)")
+                    candidates.append({
+                        "source": quellen.SOURCE_GIT,
+                        "text": ("; ".join(dict.fromkeys(msgs))[:240]
+                                 if msgs else "(no messages)"),
+                        "evidence": evidence,
+                    })
+                elif commits:
+                    entry.setdefault("warning", (
+                        f"alle {len(commits)} Commit(s) als irrelevante "
+                        "eingestuft (Relevanz-Filter) — --alle-commits "
+                        "zeigt sie roh"))
+                marker = p0.get("_untis_marker")
+                if marker:
+                    candidates.append({
+                        "source": quellen.SOURCE_UNTIS,
+                        "text": marker,
+                        "evidence": "WebUntis-Modulmarker "
+                                    "(lessonInfo/lessonText)",
+                    })
+
+        entry["candidates"] = candidates
+        if candidates:
+            entry["source"] = candidates[0]["source"]
+            entry["proposedText"] = candidates[0]["text"]
+            blocks_out.append(entry)
+        elif repos:
+            # kein Kandidat, aber gemappt: dummy (kein Unterricht gefunden)
+            entry["source"] = quellen.SOURCE_DUMMY
             entry["proposedText"] = (
-                "; ".join(dict.fromkeys(msgs))[:240] if msgs else "(no messages)"
+                f"(kein Unterricht gefunden für {cls} am {d})"
             )
             blocks_out.append(entry)
-            continue
-
-        # kein Git-Befund (oder Fach unmapped): siehe Supplier-Prüfung
-        # oben (source "supplier"); hier bleibt nur noch skipped/dummy.
-        if not repos:
-            entry["source"] = "skipped"
+        else:
+            # weder Repo-Mapping noch Kandidat: skipped mit Hinweis
+            entry["source"] = quellen.SOURCE_SKIPPED
             entry["proposedText"] = None
-            entry["commits"] = []
             warn = entry.pop("warning", None)
             msg = (
                 f"Fach '{subj}' nicht in SUBJECT_REPO_MAP und keine "
@@ -290,14 +351,6 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             )
             entry["warning"] = msg if warn is None else f"{warn}; {msg}"
             skipped.append(entry)
-            continue
-
-        entry["commits"] = []
-        entry["source"] = "dummy"
-        entry["proposedText"] = (
-            f"(kein Unterricht gefunden für {cls} am {d})"
-        )
-        blocks_out.append(entry)
 
     blocks_out.sort(key=lambda e: e.get("start") or "")
     skipped.sort(key=lambda e: e.get("start") or "")
