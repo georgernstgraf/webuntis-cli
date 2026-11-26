@@ -156,6 +156,7 @@ class SubmitItem:
     start: str | None = None
     end: str | None = None
     date: str | None = None
+    block_periods: tuple[int, ...] = ()  # WP6: Block-Partner (Verifikation)
 
     @classmethod
     def from_dict(cls, d: dict) -> "SubmitItem":
@@ -167,6 +168,7 @@ class SubmitItem:
             start=d.get("start"),
             end=d.get("end"),
             date=d.get("date"),
+            block_periods=tuple(d.get("blockPeriods") or ()),
         )
 
 
@@ -550,9 +552,100 @@ def _resolve_topic_id(c, sy: int, period_id: int,
     return 0  # Neuanlage: server creates new topic row
 
 
+def _pt_for_period(pts: list | None, period_id: int) -> dict | None:
+    """periodTopics-Element einer Periode finden (null-sicher, WP6).
+
+    Elemente der Liste selbst können JSON null sein; `period` ebenso.
+    """
+    for pt in pts or []:
+        per = (pt or {}).get("period") or {}
+        if per.get("id") == period_id:
+            return pt or {}
+    return None
+
+
+def _pt_text(pt: dict | None) -> str:
+    """Vorhandenen Lehrstoff-Text aus einem periodTopics-Element lesen.
+
+    `topic` kann fehlen oder JSON null sein (PITFALLS) — dann kein Text.
+    """
+    topic = ((pt or {}).get("topic") or {})
+    return topic.get("text") or ""
+
+
+def _verify_partners(c, sy: int, item: "SubmitItem", entry: dict,
+                     pts: list | None, delay: float) -> None:
+    """WP6 (#32): Block-Partner nach dem PUT verifizieren, ggf. nachziehen.
+
+    Erwartete Partner = `blockPeriods` des Items + die Periode selbst.
+    Gelesen wird per GET lesson-topic (zählt als Call, Pause davor —
+    Hintergrund: 2026-10-12 verschluckte der Server Block-Partner
+    6236553, obwohl `updated` Erfolg meldete). Partnern ohne Ziel-Text
+    zieht ein zweiter PUT nach (topicId aus dem GET, sonst 0 =
+    Neuanlage), danach einmalige Re-Verifikation. Ergebnis ins Receipt
+    (`verifiedPartners`, `retriedPartners`); bleibt ein Partner ohne
+    Text, wird `ok` auf False gesetzt.
+    """
+    expected = list(dict.fromkeys(
+        list(item.block_periods or ()) + [item.period_id]))
+
+    if pts is None:
+        _sleep_between(1, delay)
+        try:
+            data = c.get_lesson_topic(item.period_id, school_year_id=sy)
+            pts = data.get("periodTopics") or []
+        except Exception as e:
+            entry["ok"] = False
+            entry["error"] = f"Partner-Verifikation fehlgeschlagen: {e}"
+            entry["verifiedPartners"] = [
+                {"periodId": pid, "textOk": None} for pid in expected]
+            return
+
+    def _check(current_pts: list) -> list[dict]:
+        return [{"periodId": pid,
+                 "textOk": _pt_text(_pt_for_period(current_pts, pid))
+                 == item.text}
+                for pid in expected]
+
+    verified = _check(pts)
+    missing = [v["periodId"] for v in verified if not v["textOk"]]
+    retried: list[dict] = []
+    for pid in missing:
+        _sleep_between(1, delay)
+        pt = _pt_for_period(pts, pid)
+        ntid = (((pt or {}).get("topic") or {}).get("id")) or 0
+        try:
+            c.set_lesson_topic(pid, ntid, item.text, school_year_id=sy)
+            retried.append({"periodId": pid, "ok": True})
+            print(f"[eintragen] periodId {item.period_id}: Partner {pid} "
+                  "hatte den Text nicht — nachgezogen", file=sys.stderr)
+        except Exception as e:
+            retried.append({"periodId": pid, "ok": False, "error": str(e)})
+            print(f"[eintragen] periodId {item.period_id}: Nachzug Partner "
+                  f"{pid} fehlgeschlagen: {e}", file=sys.stderr)
+    if retried:
+        _sleep_between(1, delay)
+        try:
+            data = c.get_lesson_topic(item.period_id, school_year_id=sy)
+            verified = _check(data.get("periodTopics") or [])
+        except Exception as e:
+            entry.setdefault("warning",
+                             f"Re-Verifikation fehlgeschlagen: {e}")
+    entry["verifiedPartners"] = verified
+    if retried:
+        entry["retriedPartners"] = retried
+    open_missing = [v["periodId"] for v in verified if not v["textOk"]]
+    if open_missing:
+        entry["ok"] = False
+        entry["error"] = ("Block-Partner ohne Lehrstoff-Text (auch nach "
+                          f"Nachzug): {open_missing}")
+
+
 def _submit_topic_entries(c, sy: int, items: list[dict],
                           delay: float = 1.0,
-                          url_fields: bool = False) -> list[dict]:
+                          url_fields: bool = False,
+                          verify: bool = False,
+                          force: bool = False) -> list[dict]:
     """Shared write loop for lehrstoff topic submissions.
 
     Single source of truth for `offen eintragen`, `offen festtexte`
@@ -566,6 +659,16 @@ def _submit_topic_entries(c, sy: int, items: list[dict],
     `url_fields=True`. `festtexte` intentionally does not enrich
     URLs — the pre-refactor code had no URLs there either (no
     regression); `eintragen` remains the single URL producer.
+
+    WP6 (#32), nur mit `verify=True` (offen eintragen; festtexte
+    bleibt beim alten Verhalten):
+    - Overwrite-Schutz: steht hinter der Periode schon ein anderer
+      Text, wird der Eintrag ÜBERSPRUNGEN (Warnung + Diff auf stderr,
+      Receipt `skipped`/`reason`); `force=True` (--force) überschreibt.
+      Bereits gesetzter identischer Text ist kein Konflikt (`unchanged`,
+      kein Write).
+    - Partner-Verifikation per `_verify_partners` (Nachzüge zählen als
+      Calls, Pause dazwischen) und Logzeile je Aktion auf stderr.
     """
     results: list[dict] = []
     for i, raw in enumerate(items):
@@ -581,6 +684,20 @@ def _submit_topic_entries(c, sy: int, items: list[dict],
             continue
         entry: dict = {"periodId": item.period_id}
         tid = item.topic_id
+        pts: list | None = None
+        existing_text = ""
+        if verify:
+            try:
+                data = c.get_lesson_topic(item.period_id,
+                                          school_year_id=sy)
+                pts = data.get("periodTopics") or []
+                own = _pt_for_period(pts, item.period_id)
+                existing_text = _pt_text(own)
+                if tid is None:
+                    tid = (((own or {}).get("topic") or {})
+                           .get("id")) or 0
+            except Exception as e:
+                entry["warning"] = f"Vorab-Prüfung fehlgeschlagen: {e}"
         if tid is None:
             try:
                 tid = _resolve_topic_id(c, sy, item.period_id, None)
@@ -589,6 +706,31 @@ def _submit_topic_entries(c, sy: int, items: list[dict],
                 entry["error"] = f"topicId resolution failed: {e}"
                 results.append(entry)
                 continue
+        if verify and existing_text.strip():
+            entry["existingText"] = existing_text
+            print(f"  vorhanden    : {existing_text!r}", file=sys.stderr)
+            print(f"  vorgeschlagen: {item.text!r}", file=sys.stderr)
+            if existing_text == item.text:
+                entry["ok"] = True
+                entry["unchanged"] = True
+                print(f"[eintragen] periodId {item.period_id}: Text "
+                      "bereits gesetzt — kein Write nötig", file=sys.stderr)
+                _verify_partners(c, sy, item, entry, pts, delay)
+                results.append(entry)
+                continue
+            if not force:
+                entry["ok"] = False
+                entry["skipped"] = True
+                entry["reason"] = ("vorhandener Lehrstoff-Text — "
+                                   "--force zum Überschreiben")
+                print(f"[eintragen] periodId {item.period_id}: "
+                      "ÜBERSPRUNGEN — vorhandener Text (--force zum "
+                      "Überschreiben)", file=sys.stderr)
+                results.append(entry)
+                continue
+            entry["overwritten"] = True
+            print(f"[eintragen] periodId {item.period_id}: --force — "
+                  "vorhandener Text wird überschrieben", file=sys.stderr)
         try:
             res = c.set_lesson_topic(
                 item.period_id, tid, item.text, school_year_id=sy)
@@ -604,6 +746,12 @@ def _submit_topic_entries(c, sy: int, items: list[dict],
         except Exception as e:
             entry["ok"] = False
             entry["error"] = str(e)
+            results.append(entry)
+            continue
+        if verify:
+            print(f"[eintragen] periodId {item.period_id}: PUT ok "
+                  f"({len(entry['updated'])} topic(s))", file=sys.stderr)
+            _verify_partners(c, sy, item, entry, None, delay)
         results.append(entry)
     return results
 

@@ -124,6 +124,30 @@ FIXED_TEXT_SUBJECTS: dict[str, str] = {
 # ableitbar (AT-Terminologie: "Supplierung", nicht "Vertretung").
 SUPPLIER_TEXT: str = "Supplierung"
 
+# Exam-Vorschlag (WP3, #32): Prüfungstermine (Typ EXAM im Klassenplan)
+# bekommen einen Textkandidaten "PLF/Test <Fach>" — deterministisch,
+# aber nur ein VORSCHLAG (Bestätigung bleibt Pflicht); die konkrete
+# PLF-Nummer kennt die CLI nicht.
+EXAM_TEXT_PREFIX: str = "PLF/Test"
+
+
+def entry_kind(entry: dict[str, Any] | None) -> str | None:
+    """Stundenplan-Signal (WP3, #32): Unterrichtsform des Grid-Blocks.
+
+    'exam' für Typ EXAM (Prüfung, z.B. PLF), 'additional' für Typ
+    ADDITIONAL_PERIOD (z.B. Theorie-Blöcke), sonst None — EVENT und
+    Supplierung werden separat erkannt (entry_event_text /
+    entry_is_supplier), fehlender/leerer Block ist regulär.
+    """
+    if not entry:
+        return None
+    etype = (entry.get("type") or "").upper()
+    if etype == "EXAM":
+        return "exam"
+    if etype == "ADDITIONAL_PERIOD":
+        return "additional"
+    return None
+
 
 def entry_is_supplier(entry: dict[str, Any]) -> bool:
     """Heuristik: Ist dieser timetable/entries-Block eine Supplierung?

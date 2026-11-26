@@ -10,14 +10,24 @@ class _WriteFake:
     def __init__(self):
         self.topics = []
         self.checked = []
+        self.store: dict[int, str] = {}  # periodId -> Text (Server-Sicht)
 
     def resolve_schoolyear_id(self, override=None):
         return 24
 
+    def get_lesson_topic(self, period_id, nearby=-5, school_year_id=None):
+        text = self.store.get(period_id, "")
+        topic = ({"id": 222, "periodId": period_id, "text": text}
+                 if text else None)
+        return {"periodTopics": [{"period": {"id": period_id},
+                                  "topic": topic}]}
+
     def set_lesson_topic(self, period_id, topic_id, text,
                          school_year_id=None):
         self.topics.append((period_id, topic_id, text))
-        return {"topics": [{"id": topic_id}]}
+        self.store[period_id] = text
+        return {"topics": [{"id": topic_id, "periodId": period_id,
+                            "text": text}]}
 
     def check_absences(self, pid):
         self.checked.append(pid)
@@ -58,7 +68,7 @@ def _offen_args(tmp_path, **kw):
     f.write_text(json.dumps([{"periodId": 111, "topicId": 222,
                               "text": "Text"}]), encoding="utf-8")
     base = dict(datei=str(f), pause=1.0, testlauf=True, school_year_id=None,
-                start=None, end=None)
+                start=None, end=None, force=False)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -76,7 +86,8 @@ def test_offen_eintragen_testlauf_no_write(tmp_path, monkeypatch, capsys):
 def test_offen_eintragen_ausfuehren_writes(tmp_path, monkeypatch, capsys):
     fake = _WriteFake()
     monkeypatch.setattr(cli_offen, "_make_client", lambda args: fake)
-    rc = cli_offen.cmd_offen_eintragen(_offen_args(tmp_path, testlauf=False))
+    rc = cli_offen.cmd_offen_eintragen(
+        _offen_args(tmp_path, testlauf=False, pause=0.0))
     assert rc == 0
     assert fake.topics == [(111, 222, "Text")]
 

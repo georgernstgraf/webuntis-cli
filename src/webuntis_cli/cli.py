@@ -644,6 +644,12 @@ def main() -> int:
                                default=1.0,
                                help="Sekunden zwischen PUTs (Standard 1.0, "
                                     "gegen IP-Rate-Limit)")
+    off_eintragen.add_argument("--force", dest="force", action="store_true",
+                               help="vorhandenen Lehrstoff-Text "
+                                    "überschreiben (ohne --force wird ein "
+                                    "Eintrag mit vorhandenem Text "
+                                    "übersprungen — Warnung + Diff auf "
+                                    "stderr)")
     _add_testlauf(off_eintragen)
     _add_school_year_arg(off_eintragen)
     off_eintragen.set_defaults(func=cmd_offen_eintragen)

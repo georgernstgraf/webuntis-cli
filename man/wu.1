@@ -541,6 +541,20 @@ bleiben der beste Kandidat. Irrelevante Commits
 .BR SJ* ,
 -T-Companion-Repos) sind im Default-Vorschlag ausgefiltert; die Anzahl
 der Ausgeschlossenen steht im Git-Kandidat-Evidence.
+Je Block zusaetzlich
+.IR kind " ("
+regular|exam|additional|event|supplier
+\(em Unterrichtsform, WP3): Pruefungstermine (Typ EXAM im
+Klassen-Stundenplan) liefern den Exam-Kandidaten
+.IR exam " (\""
+PLF/Test <Fach>"", nur Vorschlag \(em Bestaetigung bleibt Pflicht),
+Zusatztermine (Typ ADDITIONAL_PERIOD) entsprechend
+.IR additional " (der"
+Modulmarker aus
+.I lessonInfo
+ist dort die erwartete Textquelle);
+.I source
+beschreibt weiterhin die Textquelle.
 .TP
 .B \-\-alle-commits
 Debug: Relevanz-Filter deaktivieren \(em alle Commits roh im Vorschlag
@@ -569,7 +583,7 @@ als Quelle). Ausgabe eignet sich zur Weiterverarbeitung
 .B eintragen
 Bestaetigte Lehrstoffe aus einer JSON-Datei eintragen (Write, je Eintrag
 ein PUT):
-.RI [{ periodId ", " topicId ", " text ", " classId ", " start ", " end ", " date }, ...].
+.RI [{ periodId ", " topicId ", " text ", " classId ", " start ", " end ", " date ", " blockPeriods }, ...].
 .B \-\-testlauf
 (Standard) zeigt nur den Batch,
 .B \-\-ausfuehren
@@ -577,6 +591,28 @@ schreibt. Mit
 .B \-\-pause
 gedrosselt (Standard 1.0 s, gegen IP-Rate-Limit, siehe
 .BR HINWEISE ).
+Overwrite-Schutz: steht hinter einer Periode schon ein anderer
+Lehrstoff-Text, wird der Eintrag uebersprungen (Warnung + Diff auf
+stderr, Receipt
+.IR skipped ) \(em
+ueberschreiben nur mit
+.BR \-\-force .
+Nach jedem PUT werden alle Block-Partner
+.RI ( blockPeriods )
+per GET lesson-topic verifiziert und fehlende Partner nachgezogen
+(Pause dazwischen); das Receipt je Eintrag
+.RI ( ok ", " periodId ", " updated ", " existingText ", "
+.IR skipped ", " unchanged ", " overwritten ", "
+.IR verifiedPartners ", " retriedPartners )
+meldet Verifikation und Nachzuege, dazu eine Logzeile je Aktion auf
+stderr.
+.TP
+.B \-\-force
+Vorhandenen Lehrstoff-Text bei
+.B "offen eintragen"
+ueberschreiben (ohne
+.B \-\-force
+wird der Eintrag uebersprungen \(em Warnung + Diff auf stderr).
 .TP
 .B festtexte
 Offene Perioden mit Festtext fuellen (Faecher SS \(em Sprechstunde, BESP

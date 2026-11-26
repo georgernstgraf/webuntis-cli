@@ -6,7 +6,7 @@ Relevanz. Alle Funktionen sind rein lesend und nehmen den Repos-Root
 als Parameter (Tests bauen synthetische Fixture-Repos in tmp_path,
 NIEMALS echte ~/repos/georgernstgraf/GRG-*-Repos lesen).
 
-Quellen-Priorität (nach fixed/event/supplier, vor git):
+Quellen-Priorität (nach fixed/event/supplier/exam, vor git):
 1. `readme`        — Kohorten-README-DatumsTabellen (`<klasse>/README.md`,
                      Überschriften `## YYYY-MM-DD …` mit Aufgabenlisten
                      darunter sowie `- YYYY-MM-DD: …`-Aufgaben-Bullets)
@@ -19,6 +19,10 @@ Quellen-Priorität (nach fixed/event/supplier, vor git):
                      ihr `datum:`-Frontmatter das Block-Datum trägt
 5. `untis`         — WebUntis `lessonInfo`/`lessonText`-Modulmarker aus
                      der Perioden-Payload (schwächster Kandidat)
+
+Nicht in dieser Datei erzeugt, aber als Quellen-Name hier verankert:
+`exam` (Prüfungstermin, Typ EXAM im Klassen-Stundenplan — Textmuster
+`EXAM_TEXT_PREFIX + " <Fach>"`, gebaut in `cmd_offen_vorschlag`).
 
 Datums-Quellen (readme/ordner/semesterplan/stoff) matchen den EXAKTEN
 Termintag — ihre Daten sind Unterrichtsdaten, keine Commit-Daten. Nur
@@ -40,6 +44,7 @@ from webuntis_cli.gitlog import resolve_class_folders_for_date
 SOURCE_FIXED = "fixed"
 SOURCE_EVENT = "event"
 SOURCE_SUPPLIER = "supplier"
+SOURCE_EXAM = "exam"
 SOURCE_README = "readme"
 SOURCE_ORDNER = "ordner"
 SOURCE_SEMESTERPLAN = "semesterplan"

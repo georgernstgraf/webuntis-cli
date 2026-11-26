@@ -139,7 +139,10 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
     Je Block zusätzlich `candidates: [{source, text, evidence}, ...]`
     — alle Textquellen geordnet nach Priorität, beste Quelle zuerst;
     `proposedText`/`source` bleiben (Kompatibilität) der beste
-    Kandidat.
+    Kandidat. `kind` beschreibt die Unterrichtsform des Blocks
+    (regular|exam|additional|event|supplier, WP3 #32 — aus dem Typ des
+    Klassen-Stundenplan-Blocks bzw. EVENT-/Supplier-Erkennung);
+    `source` bleibt die Textquelle.
 
     Textquellen in Priorität:
     1. Festtext (FIXED_TEXT_SUBJECTS: SS, BESP)
@@ -149,21 +152,27 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
        oder substitutionText) -> SUPPLIER_TEXT (auch supplierene
        Perioden verpflichten zur Lehrstoff-Eintragung); Vorrang vor
        Git, weil fremder Klassenstoff sonst in den Vorschlag rutscht
+    3a. Prüfungstermin (Typ EXAM im Klassenplan) -> Exam-Kandidat
+        "PLF/Test <Fach>" (EXAM_TEXT_PREFIX) — nur Vorschlag,
+        Bestätigung bleibt Pflicht
     4. README-DatumsTabellen, Datumsordner, Semesterplan und
        *.stoff.md-Stoffabgrenzungen im gemappten Fach-Repo (exakter
        Termintag)
     5. Git-Verlauf des gemappten Fach-Repos (±Fenster), relevanz-
        gefiltert (--alle-commits deaktiviert den Filter)
     6. WebUntis-Modulmarker (lessonInfo/lessonText) als schwächster
-       Kandidat
+       Kandidat (auch für ADDITIONAL_PERIOD-Blöcke — deren Modulmarker,
+       z. B. "Theorie", ist die erwartete Textquelle)
     7. sonst: dummy bzw. skipped
     """
     from webuntis_cli import quellen
     from webuntis_cli.client import (
         SUPPLIER_TEXT,
+        EXAM_TEXT_PREFIX,
         FIXED_TEXT_SUBJECTS,
         entry_event_text,
         entry_is_supplier,
+        entry_kind,
         repos_for_subject,
     )
     from webuntis_cli.gitlog import (
@@ -209,6 +218,7 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             "date": d,
             "time": p0["time"],
             "lsId": p0["lsId"],
+            "kind": "regular",
             "blockPeriods": [bp["periodId"] for bp in block_periods],
         }
         starts = [bp["startIso"] for bp in block_periods if bp.get("startIso")]
@@ -256,21 +266,43 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
                         day_entry = e
                         break
 
+            kind = entry_kind(day_entry)
             event_text = entry_event_text(day_entry)
-            if event_text:
+            is_supplier = (day_entry is not None
+                           and entry_is_supplier(day_entry))
+            if kind is None:
+                kind = ("event" if event_text
+                        else "supplier" if is_supplier else "regular")
+            entry["kind"] = kind
+
+            if kind == "event":
                 candidates.append({
                     "source": quellen.SOURCE_EVENT,
                     "text": event_text,
                     "evidence": "EVENT-Label im Klassen-Stundenplan",
                 })
-            elif day_entry is not None and entry_is_supplier(day_entry):
+            elif kind == "supplier":
                 candidates.append({
                     "source": quellen.SOURCE_SUPPLIER,
                     "text": SUPPLIER_TEXT,
                     "evidence": "Supplierung im Klassen-Stundenplan "
                                 "(ADDED/removed/substitutionText)",
                 })
-            else:
+
+            # regular/exam/additional: Repo-Datei- und Git-Quellen
+            # weiter sammeln (nur tiefer priorisiert) — auch ein
+            # Prüfungs- oder Zusatztermin kann Modulmarker/Repo-Befund
+            # als Ergänzung haben; event/supplier bleiben Festtext.
+            if kind in ("regular", "exam", "additional"):
+                if kind == "exam":
+                    base = subj or p0.get("subjectLong") or ""
+                    candidates.append({
+                        "source": quellen.SOURCE_EXAM,
+                        "text": f"{EXAM_TEXT_PREFIX} {base}".strip(),
+                        "evidence": "Typ EXAM im Klassen-Stundenplan "
+                                    "(Prüfungstermin) — Vorschlag, "
+                                    "Bestätigung Pflicht",
+                    })
                 repos = repos_for_subject(subj)
                 # Repo-Datei-Quellen (exakter Termintag), priorisiert
                 candidates.extend(quellen.collect_repo_candidates(
@@ -367,10 +399,18 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
 def cmd_offen_eintragen(args: argparse.Namespace) -> int:
     """Bestätigte Lehrstoffe aus einer JSON-Datei eintragen (Write).
 
-    Format: [{periodId, topicId, text, classId, start, end, date}, ...].
+    Format: [{periodId, topicId, text, classId, start, end, date,
+    blockPeriods}, ...].
     Je Eintrag ein PUT (+Lesson-Details-URL bei classId/start/end/date).
     Zwischen PUTs --pause Sekunden (IP-Rate-Limit).
     --testlauf (Standard) zeigt nur; mit --ausfuehren wird geschrieben.
+
+    WP6 (#32): Overwrite-Schutz — steht hinter einer Periode schon ein
+    anderer Lehrstoff-Text, wird der Eintrag übersprungen (Warnung +
+    Diff auf stderr); nur mit --force wird überschrieben. Nach jedem
+    PUT werden alle Block-Partner verifiziert (GET lesson-topic) und
+    fehlende Partner nachgezogen; das Receipt je Eintrag trägt
+    `verifiedPartners`/`retriedPartners` (sowie Logzeilen auf stderr).
     """
     from pathlib import Path
     items = json.loads(Path(args.datei).read_text(encoding="utf-8"))
@@ -382,10 +422,16 @@ def cmd_offen_eintragen(args: argparse.Namespace) -> int:
     c = _make_client(args)
     sy = c.resolve_schoolyear_id(override=args.school_year_id)
     results = _submit_topic_entries(
-        c, sy, items, delay=args.pause, url_fields=True)
+        c, sy, items, delay=args.pause, url_fields=True,
+        verify=True, force=getattr(args, "force", False))
     print(json.dumps(results, indent=2, ensure_ascii=False))
     ok = sum(1 for r in results if r.get("ok"))
-    print(f"\n{ok}/{len(results)} aktualisiert", file=sys.stderr)
+    skipped = sum(1 for r in results if r.get("skipped"))
+    msg = f"\n{ok}/{len(results)} aktualisiert"
+    if skipped:
+        msg += (f" ({skipped} übersprungen — vorhandener Text, "
+                "--force zum Überschreiben)")
+    print(msg, file=sys.stderr)
     return 0 if ok == len(results) else 1
 
 
