@@ -1,7 +1,7 @@
 """WebUntis API client.
 
 Replays the endpoints discovered via CDP-Recorder (see
-docs/WEBUNTIS_API.md). All dynamic values (teacherId, Tenant-Id,
+docs/ai/webuntis-api.md). All dynamic values (teacherId, Tenant-Id,
 School-Year-Id) are derived at runtime — no hardcoded constants.
 """
 
@@ -1174,7 +1174,7 @@ class Client:
         GET calendar-entry/rooms/form -> {buildings, departments,
         roomTypes, rooms[]}. rooms[]: {id, shortName, longName,
         capacity, building, roomType, hasTimetable, availability}
-        (availability-Semantik noch offen, s. docs/WEBUNTIS_API.md).
+        (availability-Semantik noch offen, s. docs/ai/webuntis-api.md).
         """
         if school_year_id is None:
             school_year_id = self.resolve_schoolyear_id()

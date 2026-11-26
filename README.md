@@ -13,7 +13,7 @@ README entries — no manual typing required.
 > ⚠️ This is a **reverse-engineering** project. The write endpoints for lesson
 > topics and absence checks are **not part of the public WebUntis JSON-RPC API**.
 > They were discovered by recording browser traffic via the Chrome DevTools
-> Protocol. See [`docs/WEBUNTIS_API.md`](docs/WEBUNTIS_API.md) for the full
+> Protocol. See [`docs/ai/webuntis-api.md`](docs/ai/webuntis-api.md) for the full
 > endpoint reference.
 
 ---
@@ -250,7 +250,7 @@ nicht anzeigt (Person fehlt in der Teilnehmerliste des Termins):
 ```
 
 Die Endpunkte (Raum-Stundenplan, Raumverzeichnis mit Sitzplätzen) sind
-dokumentiert (`docs/WEBUNTIS_API.md`); die Freie-Raum-Suche ist als
+dokumentiert (`docs/ai/webuntis-api.md`); die Freie-Raum-Suche ist als
 Folgeissue geplant.
 
 ### Migration (alte → neue Befehle, Stand 2026-09-21)
@@ -346,7 +346,7 @@ Jede Fehlerklasse hat einen eigenen Exit-Code (Details: `man/wu.1`):
 Brave (CDP :9222)
   └── recorder.py captures Network + Runtime events
        └── recordings/*.jsonl (requests, responses, cookies)
-            └── analysis → docs/WEBUNTIS_API.md
+            └── analysis → docs/ai/webuntis-api.md
                  └── client.py replays the endpoints
 ```
 
@@ -419,8 +419,8 @@ webuntis-cli/
 │   └── show-cookies.py    # inspect harvested cookies
 ├── tests/                 # pytest-Suite (Fake-Clients, keine Netz-Calls)
 ├── docs/
-│   ├── WEBUNTIS_API.md    # authoritative endpoint reference
-│   └── ai/                # knowledge persistence (DECISIONS, PITFALLS, …)
+│   └── ai/                # OKF bundle: endpoint reference (webuntis-api.md)
+│                          #   + knowledge persistence (DECISIONS, PITFALLS, …)
 ├── .opencode/skills/
 │   └── fill-open-periods/SKILL.md  # opencode skill for the full workflow
 ├── .env.example          # template for credentials (copy to .env)

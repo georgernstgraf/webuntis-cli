@@ -1,7 +1,7 @@
 """CLI raum-Befehle: Raumsuche und Raumgrößen (vorbereitet, Stubs).
 
 Die Endpunkte sind reverse-engineered und dokumentiert
-(docs/WEBUNTIS_API.md: timetable/entries mit resourceType=ROOM,
+(docs/ai/webuntis-api.md: timetable/entries mit resourceType=ROOM,
 calendar-entry/rooms/form mit `capacity` je Raum). Die Umsetzung
 (Freie-Raum-Suche je Stunde + Kapazitätsfilter) ist als Folgeissue
 geplant — diese Stubs reservieren das CLI-Vokabular und zeigen
@@ -16,7 +16,7 @@ from webuntis_cli.errors import NotImplementedYet
 
 _NOT_IMPLEMENTED = (
     "noch nicht implementiert — Endpunkte sind dokumentiert "
-    "(docs/WEBUNTIS_API.md § Räume), Umsetzung als Folgeissue geplant"
+    "(docs/ai/webuntis-api.md § Räume), Umsetzung als Folgeissue geplant"
 )
 
 

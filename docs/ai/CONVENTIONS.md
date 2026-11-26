@@ -96,9 +96,12 @@ Follow these without question. Do not deviate unless explicitly told.
   verlinkt — im frischen Clone fehlt die Datei.
 - Bundle-Check über den Skill-Checker (KEIN Vendoring in diesem Repo):
   `python3 ~/.config/opencode/skills/knowledge-persistence/scripts/okf-check
-  --root docs/ai --no-placement-lint` (Symlink auf opencode-helpers;
-  `--no-placement-lint`, weil das Bundle kein `hosts/` hat). Der Check
-  läuft als `tests/test_docs_okf.py` im pre-push-Hook.
+  --root docs/ai --allow-missing LOCAL.md --no-placement-lint` (Symlink
+  auf opencode-helpers; `--allow-missing LOCAL.md`, weil LOCAL.md
+  gitignored ist und im frischen Clone fehlt — der Checker meldet den
+  Link nur als LOCAL-Info, kein Error; `--no-placement-lint`, weil das
+  Bundle kein `hosts/` hat). Der Check läuft als
+  `tests/test_docs_okf.py` im pre-push-Hook.
 - Projektspezifische Pflichtfelder ggf. über `--rules <datei.json>`
   des Checkers — Hausregel `title/description/generated/status` bleibt
   Konvention, kein Checker-Zwang.

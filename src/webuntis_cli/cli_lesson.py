@@ -150,7 +150,7 @@ def _lsid_from_detail(c: Client, class_id: int,
     """lsId eines Plan-Entries via calendar-entry/detail (1 Call).
 
     lesson.lessonId der Response ist die Matrix-lsId (verifiziert,
-    s. docs/WEBUNTIS_API.md). Wirft RuntimeError bei leerer Response.
+    s. docs/ai/webuntis-api.md). Wirft RuntimeError bei leerer Response.
     """
     detail = c.get_calendar_entry_detail(
         1, class_id, _entry_dt(entry, "start"), _entry_dt(entry, "end"))

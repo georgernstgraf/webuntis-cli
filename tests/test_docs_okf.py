@@ -3,13 +3,15 @@
 Der Checker lebt in der Skill-Ablage (opencode-helpers,
 skills/knowledge-persistence/scripts/okf-check) und wird NICHT in dieses
 Repo vendored — fehlt er, skippt der Test sichtbar (siehe
-georgernstgraf/opencode-helpers#141).
+georgernstgraf/opencode-helpers#141). LOCAL.md ist gitignored und fehlt
+dem frischen Clone; der Checker toleriert das über `--allow-missing`
+(Amenderung in opencode-helpers#141) — auf Maschinen mit LOCAL.md wird
+die Datei normal geprüft.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -18,20 +20,6 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = REPO_ROOT / "docs" / "ai"
 CHECKER_REL = Path("knowledge-persistence") / "scripts" / "okf-check"
-
-# Minimal-Envelope für die frische-Clone-Simulation: LOCAL.md ist
-# gitignored und fehlt dem Clone, wird im index.md aber verlinkt (der
-# lokale Sonderfall dieses Bundles). Der Stub hält die Kopie conformant.
-LOCAL_STUB = """---
-type: Local Notes
-title: LOCAL — Personendaten
-description: Platzhalter für die gitignored lokale Datei (nur im Test).
-tags: [webuntis, local-only]
-status: stable
----
-
-Lokal nicht vorhanden (gitignored); im Original-Clone mit Personendaten.
-"""
 
 
 def _find_checker() -> Path | None:
@@ -49,20 +37,7 @@ def _find_checker() -> Path | None:
     return None
 
 
-def _bundle_copy_with_local(tmp_path: Path) -> Path:
-    """docs/ai als Kopie; fehlendes (gitignored) LOCAL.md stub-en.
-
-    Die Kopie entspricht dem Bundle auf einer Maschine mit LOCAL.md —
-    identisches Ergebnis mit und ohne lokale Datei.
-    """
-    copy = tmp_path / "docs-ai"
-    shutil.copytree(BUNDLE, copy)
-    if not (copy / "LOCAL.md").is_file():
-        (copy / "LOCAL.md").write_text(LOCAL_STUB, encoding="utf-8")
-    return copy
-
-
-def test_okf_bundle_passes_skill_checker(tmp_path):
+def test_okf_bundle_passes_skill_checker():
     checker = _find_checker()
     if checker is None:
         pytest.skip(
@@ -75,7 +50,13 @@ def test_okf_bundle_passes_skill_checker(tmp_path):
             "python3",
             str(checker),
             "--root",
-            str(_bundle_copy_with_local(tmp_path)),
+            str(BUNDLE),
+            # LOCAL.md ist gitignored — im frischen Clone fehlt es, im
+            # index.md bleibt der Link; der Checker meldet das nur als
+            # LOCAL-Info (kein Error, keine Warnung). Auf Maschinen mit
+            # lokalem LOCAL.md wird es normal geprüft.
+            "--allow-missing",
+            "LOCAL.md",
             # Bundle hat kein hosts/ — ohne das Flag meldet der Checker
             # den übersprungenen Placement-Lint als Warnung.
             "--no-placement-lint",
