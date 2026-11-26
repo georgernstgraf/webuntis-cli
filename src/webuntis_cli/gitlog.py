@@ -19,6 +19,12 @@ REPOS_ROOT = Path(os.environ.get(
 
 STABLE_SUFFIXES = ("hwii", "hwit", "hwiia", "hwita")
 
+# Klassenumbenennung im Februar: Abteilungsklassen rücken um einen
+# Jahrgang vor (3aaif -> 4aaif). Nur rund um den Wechsel nach dem
+# Folge-Jahrgang suchen — sonst zieht z. B. "1AHWII" im November die
+# (fremde) "2ahwii"-Ablage des Vorjahres heran.
+FEBRUARY_CHANGE_MONTHS = (2, 3)
+
 
 @dataclass
 class CommitInfo:
@@ -77,11 +83,16 @@ def resolve_class_folders(class_name: str) -> list[str]:
     return variants
 
 
+def _is_near_february_change(when: date) -> bool:
+    return when.month in FEBRUARY_CHANGE_MONTHS
+
+
 def resolve_class_folders_for_date(class_name: str, when: date) -> list[str]:
     folders = list(resolve_class_folders(class_name))
-    advanced = _advance_year(class_name)
-    if advanced:
-        folders.extend(resolve_class_folders(advanced))
+    if _is_near_february_change(when):
+        advanced = _advance_year(class_name)
+        if advanced:
+            folders.extend(resolve_class_folders(advanced))
     return folders
 
 

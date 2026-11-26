@@ -489,17 +489,25 @@ mit-aktualisiert.
 Textquellen in Prioritaet: (1) Festtext
 .RI ( SS ,
 .BR BESP ),
-(2) Git-Verlauf des gemappten Fach-Repos fuer genau diesen Tag,
+(2) Nicht-Unterrichts-Block \(em ein
+.B EVENT
+im Klassen-Stundenplan (z.\\&B. Lehrausgang; Fach kann leer sein)
+bekommt das Label aus der INFO-Position bzw.
+.IR lessonInfo ,
 (3) Supplierung \(em ein supplierender Lehrer (AT-Terminologie;
 auch supplierende Perioden verpflichten zur Lehrstoff-Eintragung) wird
 am ADDED-Lehrer, dem removed-Original oder dem substitutionText im
 Klassen-Stundenplan erkannt und bekommt den Festtext
-.IR Supplierung ,
-(4) sonst
+.IR Supplierung .
+Die Supplierung hat Vorrang vor dem Git-Verlauf: sonst landet fremder
+Klassenstoff im Vorschlag (Beispiel: fachfremde Supplierung in einer
+Klasse, deren Fach auf ein GRG-Repo gemappt ist),
+(4) Git-Verlauf des gemappten Fach-Repos fuer genau diesen Tag,
+(5) sonst
 .I dummy
 (kein Unterricht im Repo gefunden) bzw.
 .I skipped
-(weder Repo-Mapping noch Supplierung).
+(weder Repo-Mapping noch Supplierung noch EVENT).
 Vorschlags-Format je Block:
 .IR periodId ,
 .IR topicId ,

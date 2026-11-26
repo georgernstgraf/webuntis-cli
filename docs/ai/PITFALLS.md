@@ -30,8 +30,10 @@ Read this file carefully before making changes in affected areas.
 - **POS-Theorie has no per-lesson commits**: GRG-POSTHEORIE uses PDF folien (Folien_WS/Folien_SS), not dated folders. Derive topics from folien sequence + README + parallel classes. GRG teaches ONLY the Theorie module of POS (2 h/Woche-Block; Java-Praxis 5 h unterrichten ANDERE Lehrer — dazu gibt es keinen GRG-Content, s. DOMAIN.md § POS-Modulstruktur).
 - **Lektionsbeschreibung steckt NICHT in der Matrix**: `lessonSubject` ist nur der Fach-Name; die Beschreibung (Modul-Marker wie "Graphentheorie") steht im classregpage-ViewModel `period.lesson.text` — via `lesson K/F absenzen zeigen --termin-id <id>` (JSON: `lessonText`) lesbar.
 - **3BAIF POS1 has no repo**: 3baif is not in any GRG-* repo. Derive from parallel classes (4baif, 6acif in GRG-POSTHEORIE) or PDF folien.
-- **February name change boundary**: For dates near February, search BOTH pre- and post-change folder names (e.g. both `3aaif/` and `4aaif/`).
+- **February name change boundary**: Reliable only for dates in **February–March** (`FEBRUARY_CHANGE_MONTHS` in `gitlog.py`). For those dates search BOTH pre- and post-change folder names (e.g. both `3aaif/` and `4aaif/`). Outside the window only the reported class name is searched: `1AHWII` in November must **not** pull the previous cohort's `2ahwii/` archive (Beleg: `offen vorschlag` 2026-11-26 lieferte „2ahwii archived" als Lehrstoff).
 - **Split class folders**: `5ahwii_X/` and `5ahwii_Y/` — must search all `_X/_Y/_Z` variants, not just `5ahwii/`.
+- **Fach-Repo-Mapping ≠ eigener Unterricht**: `SUBJECT_REPO_MAP` mappt nur das Fach, nicht die Lehrperson. Bei Supplierungen in fremden Klassen (z. B. 1AHWII/INFIx, regulär SCS) liefert das Fach-Repo trotzdem Commits der Klasse. Deshalb prüft `offen vorschlag` **Supplierung/EVENT vor Git** — ein Git-Befund darf die Supplier-Erkennung nicht überstimmen.
+- **`open-periods` kann Fach `null` liefern**: Blöcke vom Typ `EVENT` (Lehrausgang, Projekttag) haben kein Fach. `offen status` muss `None` in der Sortierung vertragen; `offen vorschlag` nimmt das EVENT-Label (INFO-Position/`lessonInfo`) als Lehrstoff-Text.
 
 ## CLI / Shell
 

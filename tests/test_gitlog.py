@@ -55,6 +55,24 @@ def test_resolve_class_folders_for_date_tagesklasse():
     assert "3AHWII/" in folders
 
 
+def test_february_window_only():
+    """Folge-Jahrgang nur rund um den Februar-Wechsel suchen.
+
+    Sonst zieht z. B. "1AHWII" im November die fremde 2ahwii-Ablage
+    des Vorjahres heran (Beleg: offen vorschlag 2026-11-26).
+    """
+    winter = resolve_class_folders_for_date("1AHWII", date(2026, 11, 17))
+    assert "1ahwii/" in winter
+    assert "2ahwii/" not in winter
+    assert "2AHWII/" not in winter
+
+    sommer = resolve_class_folders_for_date("1AHWII", date(2027, 6, 10))
+    assert "2ahwii/" not in sommer
+
+    wechsel = resolve_class_folders_for_date("3aaif", date(2027, 2, 20))
+    assert "4aaif/" in wechsel
+
+
 def test_5ahwii_18_march_2026():
     commits = get_commits_for_class("5ahwii", date(2026, 3, 18))
     assert len(commits) > 0, "expected commits for 5ahwii on 18.3.2026"

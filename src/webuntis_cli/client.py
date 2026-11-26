@@ -149,6 +149,31 @@ def entry_is_supplier(entry: dict[str, Any]) -> bool:
     return False
 
 
+def entry_event_text(entry: dict[str, Any] | None) -> str | None:
+    """Lehrstoff-Text für Nicht-Unterrichts-Blöcke (EVENT), sonst None.
+
+    Lehrausgänge und Veranstaltungen stehen im Klassenplan als
+    `type: "EVENT"` — teils ohne Fach (Fach `None` in open-periods),
+    dadurch weder über Git noch über Supplierung erfassbar. Das Label
+    („Lehrausgang") liefert die INFO-Position bzw. `lessonInfo`.
+    """
+    if not entry or (entry.get("type") or "").upper() != "EVENT":
+        return None
+    for n in range(1, 8):
+        for p in (entry.get(f"position{n}") or []):
+            cur = p.get("current") or {}
+            if cur.get("type") == "INFO":
+                label = (cur.get("longName")
+                         or cur.get("shortName") or "").strip()
+                if label:
+                    return label
+    for key in ("lessonInfo", "lessonText"):
+        label = (entry.get(key) or "").strip()
+        if label:
+            return label
+    return "Veranstaltung"
+
+
 def _untis_date_to_iso(d: int | str) -> str:
     """Untis-Datum (int YYYYMMDD) -> ISO "YYYY-MM-DD"."""
     s = str(d)
@@ -1073,6 +1098,33 @@ class Client:
         _check_status(r)
         return r.json()
 
+    def get_day_entries(self, class_id: int, day: str,
+                        school_year_id: int | None = None
+                        ) -> list[dict[str, Any]]:
+        """Alle Stundenplan-Blöcke (grid + day) einer Klasse an einem Tag.
+
+        Lesend (GET timetable/entries CLASS). Ein Block trägt `ids`
+        (Perioden des Blocks), `type` (NORMAL_TEACHING_PERIOD, EVENT,
+        ADDITIONAL_PERIOD, EXAM, ...) und die positionN-Listen.
+        """
+        data = self.get_timetable_entries(
+            "CLASS", class_id, day, day, school_year_id=school_year_id)
+        entries: list[dict[str, Any]] = []
+        for dayblock in data.get("days", []):
+            entries.extend(dayblock.get("gridEntries") or [])
+            entries.extend(dayblock.get("dayEntries") or [])
+        return entries
+
+    def get_day_block(self, class_id: int, period_id: int, day: str,
+                      school_year_id: int | None = None
+                      ) -> dict[str, Any] | None:
+        """Der Stundenplan-Block, der `period_id` enthält (oder None)."""
+        for e in self.get_day_entries(class_id, day,
+                                      school_year_id=school_year_id):
+            if period_id in (e.get("ids") or []):
+                return e
+        return None
+
     def is_supplier_period(self, class_id: int, period_id: int, day: str,
                            school_year_id: int | None = None) -> bool:
         """True, wenn die Periode eine Supplierung ist (lesender Call).
@@ -1082,14 +1134,9 @@ class Client:
         removed-Original oder substitutionText). Periode nicht gefunden
         -> False (keine Supplierung annehmbar).
         """
-        data = self.get_timetable_entries(
-            "CLASS", class_id, day, day, school_year_id=school_year_id)
-        for dayblock in data.get("days", []):
-            for e in (dayblock.get("gridEntries") or []) + \
-                    (dayblock.get("dayEntries") or []):
-                if period_id in (e.get("ids") or []):
-                    return entry_is_supplier(e)
-        return False
+        entry = self.get_day_block(class_id, period_id, day,
+                                   school_year_id=school_year_id)
+        return entry is not None and entry_is_supplier(entry)
 
     def get_calendar_entry_detail(
         self, element_type: int, element_id: int,

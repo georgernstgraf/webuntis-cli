@@ -3,6 +3,7 @@ Open tasks:
 - Live-Verifikation der neuen Fehlerklassen (Netz 5 / Auth 4 / Server 6)
   an echten Endpunkten — bisher nur Unit-Tests mit Fake-Clients
   (siehe #23).
+
 - Recording-Session (vom Nutzer gewünscht): die Form von
   `lessonKlassen` in der Matrix belegen (read-only
   `wu lesson --lsid X info --json` bzw. CDP-Mitschnitt), damit die
@@ -16,6 +17,27 @@ Open tasks:
 Offen für später:
 - #22 `raum suchen` echte Freie-Raum-Suche (ROOM-Belegung je Slot,
   capacity-Filter; `availability`-Semantik ungeklärt).
+
+Erledigt (Session 2026-11-26):
+- Offene Lehrstoffe 2026/27 vollständig nachgetragen: 28 Tages-Blöcke /
+  48 Perioden (01.09.–26.11.), danach `offen verifizieren` und
+  `offen status` leer; 7 Perioden brauchten nur die Absenzenprüfung
+  (`offen pruefen`, u. a. Lehrausgang 6256245).
+  - Supplierungen (beide MET1-Halbgruppen 1AHWIT, 1AHMNA/E1x,
+    1AHWII/INFIx) mit Festtext; POS-Theorie nach Folien-Reihenfolge;
+    PMM aus `4ahwit-*`/`5ahwit`-Ordnern; WMC aus Kohorten-READMEs.
+  - Befund: `1AHWII/INFIx` (17.11.) ist eine Supplierung (regulär bei
+    SCS), wurde vom Vorschlag aber als `git` klassifiziert und hätte
+    „2ahwii archived" eingetragen — zwei Ursachen, beide gefixt.
+  - Befund: `open-periods` liefert für `EVENT`-Blöcke (Lehrausgang)
+    Fach `null`; `offen status` stürzte in der Sortierung ab.
+- Fixes (s. #28): `offen vorschlag` prüft Stundenplan/Supplierung VOR
+  dem Git-Log (ein Call je Klasse+Tag, gecacht) und bekommt neue Quelle
+  `event` (Label aus INFO/`lessonInfo`); `gitlog` sucht den
+  Folge-Jahrgang nur noch im Februar-Fenster (`FEBRUARY_CHANGE_MONTHS`);
+  `offen status` sortiert `None`-Fächer. Client: `get_day_entries` /
+  `get_day_block`; Tests 175/175, man/wu.1, PITFALLS, CONVENTIONS,
+  SKILL nachgezogen.
 
 Erledigt (Session 2026-10-14, Commit s. `git log`):
 - Später-kommenden Schüler [Details: LOCAL.md] nachträglich in allen
@@ -72,4 +94,4 @@ Erledigt (Session 2026-09-24, #25, s. HISTORY):
 - Null-Feld-Crashs bei open-periods, `_subject_matches` nur eine
   Richtung, `student`-KeyError 'class' gefixt.
 
-Last updated: 2026-10-14
+Last updated: 2026-11-26

@@ -64,7 +64,9 @@ def cmd_offen_status(args: argparse.Namespace) -> int:
     for s in summaries:
         combos[(s["class"], s["subject"])] += 1
     print("\n--- nach Klasse + Fach ---")
-    for (cls, subj), cnt in sorted(combos.items()):
+    for (cls, subj), cnt in sorted(
+            combos.items(),
+            key=lambda kv: ((kv[0][0] or ""), (kv[0][1] or ""))):
         print(f"  {cls or '':8} {subj or '':8} {cnt:3}")
     return 0
 
@@ -136,15 +138,20 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
 
     Textquellen in Priorität:
     1. Festtext (FIXED_TEXT_SUBJECTS: SS, BESP)
-    2. Git-Verlauf des gemappten Fach-Repos für genau diesen Tag
-    3. Supplierungs-Erkennung (eigener Lehrer als ADDED im Block,
-       removed-Original oder substitutionText) -> SUPPLIER_TEXT
-       (auch supplierene Perioden verpflichten zur Lehrstoff-Eintragung)
-    4. sonst: dummy (kein Unterricht im Repo gefunden) bzw. skipped
+    2. Nicht-Unterrichts-Block (EVENT, z. B. Lehrausgang) — Label
+       aus dem Klassen-Stundenplan
+    3. Supplierung (eigener Lehrer als ADDED im Block, removed-Original
+       oder substitutionText) -> SUPPLIER_TEXT (auch supplierene
+       Perioden verpflichten zur Lehrstoff-Eintragung); Vorrang vor
+       Git, weil fremder Klassenstoff sonst in den Vorschlag rutscht
+    4. Git-Verlauf des gemappten Fach-Repos für genau diesen Tag
+    5. sonst: dummy bzw. skipped
     """
     from webuntis_cli.client import (
         SUPPLIER_TEXT,
         FIXED_TEXT_SUBJECTS,
+        entry_event_text,
+        entry_is_supplier,
         repos_for_subject,
     )
     from webuntis_cli.gitlog import (
@@ -169,6 +176,7 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
 
     blocks_out: list[dict] = []
     skipped: list[dict] = []
+    entry_cache: dict[tuple[int, str], list[dict]] = {}
     for key, block_periods in blocks.items():
         p0 = block_periods[0]
         cls = p0["class"]
@@ -204,6 +212,43 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             blocks_out.append(entry)
             continue
 
+        # Supplierung/EVENT VOR der Git-Suche prüfen: Ist GRG nur
+        # eingesprungen, darf fremder Klassenstoff nicht in den Vorschlag
+        # (Beispiel: 1AHWII/INFIx, regulär bei SCS — das Fach-Repo
+        # liefert trotzdem Commits zur Klasse, weil INFI auf GRG-INFI
+        # gemappt ist). Ein Stundenplan-Call je Klasse+Tag (gecacht).
+        cls_id = p0.get("classId")
+        day_entry: dict | None = None
+        if cls_id is not None:
+            cache_key = (cls_id, d)
+            if cache_key not in entry_cache:
+                try:
+                    entry_cache[cache_key] = c.get_day_entries(
+                        cls_id, d, school_year_id=sy)
+                except Exception as e:  # Netz/Rechte: konservativ weiter
+                    entry_cache[cache_key] = []
+                    entry.setdefault(
+                        "warning", f"Stundenplan-Check fehlgeschlagen: {e}")
+            for e in entry_cache[cache_key]:
+                if p0["periodId"] in (e.get("ids") or []):
+                    day_entry = e
+                    break
+
+        event_text = entry_event_text(day_entry)
+        if event_text:
+            entry["source"] = "event"
+            entry["commits"] = []
+            entry["proposedText"] = event_text
+            blocks_out.append(entry)
+            continue
+
+        if day_entry is not None and entry_is_supplier(day_entry):
+            entry["commits"] = []
+            entry["source"] = "supplier"
+            entry["proposedText"] = SUPPLIER_TEXT
+            blocks_out.append(entry)
+            continue
+
         repos = repos_for_subject(subj)
         commits: list = []
         if repos:
@@ -231,23 +276,8 @@ def cmd_offen_vorschlag(args: argparse.Namespace) -> int:
             blocks_out.append(entry)
             continue
 
-        # kein Git-Befund (oder Fach unmapped): Supplierung? Auch
-        # supplierene Perioden schulden Lehrstoff — Festtext genügt.
-        cls_id = p0.get("classId")
-        supplier = False
-        if cls_id is not None:
-            try:
-                supplier = c.is_supplier_period(
-                    cls_id, p0["periodId"], d, school_year_id=sy)
-            except Exception as e:  # Netz/Rechte: konservativ weiter
-                entry.setdefault("warning", f"Supplier-Check fehlgeschlagen: {e}")
-        if supplier:
-            entry["commits"] = []
-            entry["source"] = "supplier"
-            entry["proposedText"] = SUPPLIER_TEXT
-            blocks_out.append(entry)
-            continue
-
+        # kein Git-Befund (oder Fach unmapped): siehe Supplier-Prüfung
+        # oben (source "supplier"); hier bleibt nur noch skipped/dummy.
         if not repos:
             entry["source"] = "skipped"
             entry["proposedText"] = None

@@ -113,12 +113,12 @@ Follow these without question. Do not deviate unless explicitly told.
 
 ## Git-Log Analysis
 - `get_commits_for_class(class, date, repo_filter=repos)` — always pass `repo_filter` to scope to candidate repos
-- `resolve_class_folders_for_date(class, date)` — includes `_X/_Y/_Z` split variants AND February name-change variants
+- `resolve_class_folders_for_date(class, date)` — includes `_X/_Y/_Z` split variants AND the February name-change variant (only for dates in February–March, `FEBRUARY_CHANGE_MONTHS`)
 - `get_commit_diff(repo, hash, max_bytes=4000)` — full diff, truncated
 - Class names may change in February: Abteilungsklassen (aif/cif/kif) advance year (3aaif→4aaif); Tagesklassen (hwii/hwit) stay same
 
 ## Testing
-- `pytest tests/test_gitlog.py` — 8 tests covering split classes, February name change, ±10/±30 window, known examples
+- `pytest tests/test_gitlog.py` — 9 tests covering split classes, February name change (incl. the Nov/June negative case), ±10/±30 window, known examples
 - Tests use real git repos (not mocked) — run from the repo with GRG-* repos present
 - Pre-Push-Hook `scripts/pre-push` läuft `pytest tests/` und blockiert rote
   Pushes (Exit 1); Installation pro Clone per Symlink nach

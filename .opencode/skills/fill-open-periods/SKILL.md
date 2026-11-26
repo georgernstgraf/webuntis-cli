@@ -35,7 +35,8 @@ git history, and submit each via the webuntis-cli CLI.
      - `start`, `end` (block ISO timestamps for `lessonDetailsUrl`)
      - `blockPeriods`: list of all periodIds in the day-block
        (same-day block partners — one PUT updates them all)
-     - `source`: `"git"` | `"fixed"` | `"supplier"` | `"dummy"` | `"skipped"`
+     - `source`: `"git"` | `"fixed"` | `"supplier"` | `"event"` |
+       `"dummy"` | `"skipped"`
      - `proposedText`: raw text from commit messages (refine this!)
      - `commits`: array of `{repo, hash, date, message, files[], diff}` per commit
 
@@ -44,7 +45,8 @@ git history, and submit each via the webuntis-cli CLI.
    date. Never reuse one text across dates of the same lesson.
 
    - `skipped`: periods with unknown subjects that are NOT supplier
-     lessons (rare — usually means SUBJECT_REPO_MAP needs the subject)
+     lessons and NOT events (rare — usually means SUBJECT_REPO_MAP needs
+     the subject)
 
    Fixed-text subjects (SS="Sprechstunde", BESP="Bewegung und Sport") are
    already filled with their text — no formulation needed.
@@ -54,7 +56,15 @@ git history, and submit each via the webuntis-cli CLI.
    teacher as removed / substitutionText) in the class timetable.
    Supplier lessons REQUIRE a Lehrstoff entry too — the fixed text
    "Supplierung" suffices (Austrian terminology: Supplierung, not
-   Vertretung). Do not derive content from git for foreign classes.
+   Vertretung). Do not derive content from git for foreign classes:
+   the supplier check runs BEFORE the git lookup, because a mapped
+   subject repo (e.g. INFI → GRG-INFI) also holds commits of foreign
+   classes.
+
+   **Lehrausgänge/Veranstaltungen** (`source: "event"`): `EVENT` blocks
+   in the class timetable (often with no subject at all) get their label
+   ("Lehrausgang") from the timetable's INFO position / `lessonInfo`.
+   Take it as-is — it is not a teaching topic to formulate.
 
 2. **Formulate the Lehrstoff text** for each block from:
    - The commit `diff` fields (what was added/changed — e.g. a Prisma

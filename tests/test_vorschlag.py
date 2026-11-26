@@ -90,12 +90,35 @@ def _raw_period(pid, topic_id, cls, cls_id, subj, subj_long, dt_start, lsid):
 
 
 class _FakeClient:
-    def __init__(self, supplier_by_period):
-        self._sup = supplier_by_period
+    """Stundenplan-Fake: je Periode ein Grid-Block mit TEACHER-Status."""
 
-    def is_supplier_period(self, class_id, period_id, day,
-                           school_year_id=None):
-        return self._sup.get(period_id, False)
+    def __init__(self, supplier_by_period, events_by_period=None):
+        self._sup = supplier_by_period
+        self._ev = events_by_period or {}
+
+    def get_day_entries(self, class_id, day, school_year_id=None):
+        out = []
+        for pid, is_supplier in self._sup.items():
+            out.append({
+                "ids": [pid],
+                "type": "NORMAL_TEACHING_PERIOD",
+                "position1": [{
+                    "current": {"type": "TEACHER",
+                                "status": ("ADDED" if is_supplier
+                                           else "REGULAR"),
+                                "shortName": "AAA"},
+                    "removed": None,
+                }],
+                "substitutionText": "",
+            })
+        for pid, label in self._ev.items():
+            out.append({
+                "ids": [pid],
+                "type": "EVENT",
+                "position2": [{"current": {"type": "INFO",
+                                           "longName": label}}],
+            })
+        return out
 
 
 @pytest.fixture
@@ -219,11 +242,11 @@ def test_gitblock_ohne_commits_und_nicht_supplier_dummy(
 
 
 def test_supplier_check_fehler_blockt_nicht(vorschlag_env, capsys):
-    """is_supplier_period wirft -> Warnung, Periode bleibt skipped."""
+    """get_day_entries wirft -> Warnung, Periode bleibt skipped."""
     state, args = vorschlag_env
 
     class _Boom(_FakeClient):
-        def is_supplier_period(self, *a, **kw):
+        def get_day_entries(self, *a, **kw):
             raise RuntimeError("netz weg")
 
     state["client"] = _Boom({})
@@ -234,7 +257,7 @@ def test_supplier_check_fehler_blockt_nicht(vorschlag_env, capsys):
     rc, out = _run(state, args, capsys)
     assert rc == 0
     assert len(out["skipped"]) == 1
-    assert "Supplier-Check" in out["skipped"][0]["warning"]
+    assert "Stundenplan-Check" in out["skipped"][0]["warning"]
 
 
 def test_festtextfach_bleibt_fixed(vorschlag_env, capsys):
@@ -252,3 +275,57 @@ def test_festtextfach_bleibt_fixed(vorschlag_env, capsys):
 
 def test_lehrstoff_ist_grossgeschrieben_und_at_terminologie():
     assert client_mod.SUPPLIER_TEXT == "Supplierung"
+
+
+def test_supplier_hat_vorrang_vor_git(vorschlag_env, capsys):
+    """Supplierung schlägt Git: fremder Klassenstoff (1AHWII/INFIx) darf
+    nicht als eigener Lehrstoff vorgeschlagen werden."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({20: True})
+    state["commits"] = {
+        ("1AHWII", "2026-11-17"): [
+            _Fixed("GRG-INFI-T", "c" * 40, "2026-11-01",
+                   "2ahwii archived", ["2ahwii/README.md"]),
+        ],
+    }
+    state["periods"] = [
+        _raw_period(20, 200, "1AHWII", 1062, "INFIx",
+                    "Informatik und Informationssysteme X-Gruppe",
+                    "2026-11-17T09:55", lsid=214627),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert rc == 0
+    assert len(out["blocks"]) == 1
+    block = out["blocks"][0]
+    assert block["source"] == "supplier"
+    assert block["proposedText"] == client_mod.SUPPLIER_TEXT
+    assert block["commits"] == []
+
+
+def test_event_block_wird_eventtext(vorschlag_env, capsys):
+    """Lehrausgang (EVENT, Fach None) -> Label aus dem Stundenplan."""
+    state, args = vorschlag_env
+    state["client"] = _FakeClient({}, events_by_period={30: "Lehrausgang"})
+    state["periods"] = [
+        _raw_period(30, None, "3AHWII", 1074, None, None,
+                    "2026-11-24T09:55", lsid=224075),
+    ]
+    rc, out = _run(state, args, capsys)
+    assert rc == 0
+    assert not out["skipped"]
+    block = out["blocks"][0]
+    assert block["source"] == "event"
+    assert block["proposedText"] == "Lehrausgang"
+
+
+def test_entry_event_text_nur_events():
+    assert client_mod.entry_event_text(None) is None
+    assert client_mod.entry_event_text(
+        {"type": "NORMAL_TEACHING_PERIOD"}) is None
+    assert client_mod.entry_event_text(
+        {"type": "EVENT", "lessonInfo": "Projekttag"}) == "Projekttag"
+    assert client_mod.entry_event_text(
+        {"type": "EVENT", "position2": [
+            {"current": {"type": "INFO", "longName": "Lehrausgang"}}]}) \
+        == "Lehrausgang"
+    assert client_mod.entry_event_text({"type": "EVENT"}) == "Veranstaltung"
