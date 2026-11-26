@@ -1,3 +1,11 @@
+---
+type: State
+title: Project State
+description: Current project status and open threads.
+tags: [webuntis, state]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # Project State
 
 Current status as of 2026-10-14 (Absenzen-Bulk + Absenz-Existenzcheck).

@@ -1,3 +1,11 @@
+---
+type: Conventions
+title: Conventions
+description: Coding patterns, naming rules, and style agreements to follow.
+tags: [webuntis, konventionen]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # Conventions
 
 Coding patterns, naming rules, and style agreements for this project.
@@ -64,14 +72,39 @@ Follow these without question. Do not deviate unless explicitly told.
   cli_lesson, cli_student, cli_lehrer, cli_offen, cli_raum, cli_intern
 - `scripts/` — shell scripts (brave-debug.sh, pre-push) and helper scripts (show-cookies.py)
 - `recordings/` — gitignored, contains session cookies and captured traffic
-- `docs/WEBUNTIS_API.md` — authoritative API reference
-- `docs/ai/` — knowledge persistence files
+- `docs/ai/webuntis-api.md` — authoritative API reference
+- `docs/ai/` — OKF-v0.2-Wissensbundle (`index.md`/`log.md` + Konzeptdateien
+  mit Frontmatter-Envelope; s. Abschnitt „Wissensbundle (OKF)“)
 - `.opencode/skills/` — opencode skills (fill-open-periods)
 - `.env` — gitignored, contains WEBUNTIS_USER/PASSWORD
 - `wu` — CLI shortcut wrapper: resolves symlinks (`readlink -f`) so it works from any directory; prefers the repo's `.venv/bin/python`, falls back to `python3` with an import-probe of httpx/websockets and a German setup guide (exit 8 = ConfigError) when modules are missing; `cli.main()` additionally catches ModuleNotFoundError (exit 8) for direct `python -m` calls
 
+## Wissensbundle (OKF) (seit 2026-11-26, #30)
+- `docs/ai/` ist ein OKF-v0.2-Bundle. Reserved filenames: `index.md`
+  (nur `okf_version: "0.2"` als Frontmatter, Body = Linkliste) und
+  `log.md` (KEIN Frontmatter, ISO-Datums-Headings, neueste oben).
+- Jede Konzeptdatei trägt den YAML-Envelope: `type`, `title`,
+  `description`, `tags`, `generated: {by, at}`, `status: stable`.
+  `verified` NUR setzen, wenn der Inhalt in derselben Session tatsächlich
+  gegen den Code geprüft wurde — beim reinen Migrieren/Bewegen niemals.
+- `generated.at` bei jeder inhaltlichen Änderung einer Datei bumped;
+  Body-Umbauten vermeiden, Envelope bleibt gültig.
+- Legacy-Dateien ohne Frontmatter sind toleriert, werden aber beim
+  nächsten Anfassen migriert (Envelope davor, Body byte-identisch).
+- `LOCAL.md` bleibt gitignored (Personendaten), trägt aber einen
+  regulären Envelope (`type: Local Notes`) und wird im `index.md`
+  verlinkt — im frischen Clone fehlt die Datei.
+- Bundle-Check über den Skill-Checker (KEIN Vendoring in diesem Repo):
+  `python3 ~/.config/opencode/skills/knowledge-persistence/scripts/okf-check
+  --root docs/ai --no-placement-lint` (Symlink auf opencode-helpers;
+  `--no-placement-lint`, weil das Bundle kein `hosts/` hat). Der Check
+  läuft als `tests/test_docs_okf.py` im pre-push-Hook.
+- Projektspezifische Pflichtfelder ggf. über `--rules <datei.json>`
+  des Checkers — Hausregel `title/description/generated/status` bleibt
+  Konvention, kein Checker-Zwang.
+
 ## Doku-Schablonen (API-Referenz, seit 2026-09-21)
-- Jeder neu entdeckte Endpunkt bekommt in `docs/WEBUNTIS_API.md` EINE
+- Jeder neu entdeckte Endpunkt bekommt in `docs/ai/webuntis-api.md` EINE
   Schablone: Zweck, Methode/Pfad, Query-/Body-Params (Typ, Pflicht,
   Beispiel), Header, Response-Form (Felder + Typen + Semantik
   kritischer Felder), Write-Warnung falls zutreffend, CLI-Mapping,
@@ -103,7 +136,7 @@ Follow these without question. Do not deviate unless explicitly told.
 - REST view routes live under `/WebUntis/api/rest/view/v1/...` (e.g. `app/data` = `/api/rest/view/v1/app/data`, NOT `/api/app/data`)
 - Person search: exact `search_timetable()` matches NO multi-word phrases and student displayNames are anonymized — use the shared `search_timetable_tokens()` fallback (tokenize + shortname heuristic, flagged via `searchNote`); only `student` falls back to older years automatically, everything else keeps the current-year default; non-current hits must always be flagged NICHT AKTUELL (`current: false`)
 - JWT is auto-refreshed 60s before expiry
-- Login via `POST /WebUntis/j_spring_security_check` (form-encoded, not JSON); the 302 redirect is NOT a success signal — verify via the `anonymousMode` marker (see `client.login()`, docs/WEBUNTIS_API.md § login)
+- Login via `POST /WebUntis/j_spring_security_check` (form-encoded, not JSON); the 302 redirect is NOT a success signal — verify via the `anonymousMode` marker (see `client.login()`, docs/ai/webuntis-api.md § login)
 - `offen eintragen` uses `--pause 1.0` (1 second between PUTs) to avoid IP rate-limiting
 - `id: 0` in PUT body creates a new topic; existing `id` updates
 - `--schuljahr-id` works before AND after the subcommand (subparser copies use `default=SUPPRESS`, subcommand wins on double use)

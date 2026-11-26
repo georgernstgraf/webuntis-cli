@@ -1,3 +1,11 @@
+---
+type: Handoff
+title: Handoff
+description: Open tasks for the next agent session.
+tags: [webuntis, handoff]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 Open tasks:
 
 - Live-Verifikation der neuen Fehlerklassen (Netz 5 / Auth 4 / Server 6)
@@ -8,7 +16,7 @@ Open tasks:
   `lessonKlassen` in der Matrix belegen (read-only
   `wu lesson --lsid X info --json` bzw. CDP-Mitschnitt), damit die
   class-id-Ableitung bei `aufnehmen/anpassen` nicht nur defensiv
-  (dict/int) + Attendee-Fallback ist. Doku in `docs/WEBUNTIS_API.md`.
+  (dict/int) + Attendee-Fallback ist. Doku in `docs/ai/webuntis-api.md`.
 - Rate-Limit-Reverse-Engineering (vom Nutzer gewünscht, noch nicht
   begonnen): Call-/Fehler-Logging einbauen, um die TCP-Reset-Schwelle
   und das Erholverhalten des Servers aufzuzeichnen (s. PITFALLS.md).

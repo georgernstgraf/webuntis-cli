@@ -1,3 +1,11 @@
+---
+type: Pitfalls
+title: Pitfalls
+description: Hard-won knowledge about what does not work and non-obvious constraints.
+tags: [webuntis, pitfalls]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # Pitfalls
 
 Things that do not work, subtle bugs, and non-obvious constraints.
@@ -11,7 +19,7 @@ Read this file carefully before making changes in affected areas.
   still sets a fresh, anonymous JSESSIONID). The 302 is NOT a success
   signal — verify via the `"anonymousMode":true|false` marker on the
   SPA bootstrap page (`GET /WebUntis/`), as implemented in
-  `client.login()`. See docs/WEBUNTIS_API.md § login.
+  `client.login()`. See docs/ai/webuntis-api.md § login.
 - **httpx cookie iteration**: `self.http.cookies` yields strings, not Cookie objects. Use `self.http.cookies.jar` to get Cookie objects with `.name`/`.value`.
 - **topicId can be None**: Some periods have no existing topic row (`topic: null` in getLessonTopic response). Send `id: 0` in PUT to create new.
 - **open-periods fields can be JSON `null`, not just missing**: `period.subject` (reine Absenzenprüfung ohne Fach), `period.classes`, `period.teachers`, `period.rooms`, `period.dtRange` und `periods` selbst können `null` sein. `dict.get(k, default)` greift NUR bei fehlendem Key — bei `null` liefert es `None` und der Folge-`.get(...)` crasht. Raw-Perioden deshalb immer via `or {}` / `or []` absichern (`PeriodFields.from_raw`, `_open_period_entries`, `_period_summary`).

@@ -1,7 +1,23 @@
+---
+type: History Archive
+title: History
+description: Append-only archive of superseded decisions and pruned entries.
+tags: [webuntis, historie]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # History
 
 Chronological archive of superseded decisions and pruned entries.
 Entries here are no longer active truth. Never delete from this file.
+
+## 2026-11-26 (origin: docs/WEBUNTIS_API.md, reason: OKF-Migration #30): API-Referenz ins Bundle verschoben
+- `docs/WEBUNTIS_API.md` → `docs/ai/webuntis-api.md` (`git mv`), Envelope
+  `type: Reference` mit `sources` = CDP-Recordings; alle Referenzstellen
+  in `docs/ai/*` auf den neuen Pfad nachgezogen.
+- **Origin**: docs/WEBUNTIS_API.md
+- **Reason**: `docs/ai/` ist seit 2026-11-26 ein OKF-v0.2-Bundle (#30,
+  s. DECISIONS).
 
 ## 2026-09-24 (origin: project rename): webuntis-agent → webuntis-cli
 - Project renamed `webuntis-agent` → `webuntis-cli` (repo, GitHub project,

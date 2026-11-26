@@ -1,3 +1,11 @@
+---
+type: Architecture
+title: Architecture
+description: Living structural map of the webuntis-cli system.
+tags: [webuntis, architektur]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # Architecture
 
 Living structural map of the system as of 2026-09-27 (nach klasse-Kopf +
@@ -106,7 +114,7 @@ für Direktaufrufe ohne `wu`.
 
 ## Data Flows
 
-- **Reverse Engineering**: Brave (CDP:9222) → recorder.py → recordings/*.jsonl → analysis → docs/WEBUNTIS_API.md
+- **Reverse Engineering**: Brave (CDP:9222) → recorder.py → recordings/*.jsonl → analysis → docs/ai/webuntis-api.md
 - **Lehrstoff Entry**: .env (credentials) → client.login() → JWT → get_open_periods() → gitlog.get_commits_for_class() → agent formulates text → `offen eintragen --datei` → WebUntis PUT
 - **Git-Log Analysis**: GRG-* repos → pull_all_repos() → get_commits_for_class(class, date, repo_filter) → get_commit_diff() → agent reads diffs → German Lehrstoff text
 

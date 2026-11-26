@@ -1,3 +1,11 @@
+---
+type: Decisions
+title: Decisions
+description: Active architectural and technical decisions still in force.
+tags: [webuntis, entscheidungen]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+---
 # Decisions
 
 Active architectural and technical decisions still in force.
@@ -159,7 +167,7 @@ Superseded decisions are relocated to HISTORY.md.
   frischem Token pro GET) — dokumentiert und getestet
 
 ## 2026-09-21: Doku anonymisiert — Platzhalter-IDs, keine echten Werte
-- **Choice**: API-Referenz (WEBUNTIS_API.md) mit Schablone je Endpunkt;
+- **Choice**: API-Referenz (webuntis-api.md) mit Schablone je Endpunkt;
   Beispiele NUR mit Platzhaltern (`CLASS_ID`, `STUDENT_ID`, `LESSON_ID`,
   `PERIOD_ID`, `ABSENCE_ID`, `ROOM_ID`) bzw. offenkundig fiktiven Namen
   (Erika Musterfrau, 5XZY) — KEINE echten IDs mehr in neuen
@@ -412,6 +420,28 @@ Superseded decisions are relocated to HISTORY.md.
   (`{id,name,class}`) statt der Matrix-Form; Ex-Schüler aus früheren
   Schuljahren sind über `aufnehmen` nicht mehr per Name auflösbar (wie
   bei `student` ohne `--alle-jahre`).
+
+## 2026-11-26: docs/ai als OKF-v0.2-Bundle; Checker aus der Skill-Ablage
+- **Choice**: `docs/ai/` folgt OKF v0.2 (Envelope auf allen Konzepten,
+  `index.md`/`log.md` als Reserved Files); die API-Referenz zieht als
+  `docs/ai/webuntis-api.md` ins Bundle. Geprüft wird über den
+  Skill-Checker (`knowledge-persistence/scripts/okf-check`, Symlink in
+  `~/.config/opencode/skills`), verankert in `tests/test_docs_okf.py`
+  und damit im pre-push-Hook.
+- **Reason**: Schwester-Repos (GRG-SWP, GRG-PMM, GRG-POSTHEORIE-T)
+  nutzen das Format bereits; ein gemeinsamer Checker statt Repo-Kopien
+  (georgernstgraf/opencode-helpers#141) vermeidet die dritte
+  Implementierung. LOCAL.md (gitignored, Personendaten) bleibt
+  außerhalb des Commits, bekommt aber einen regulären Envelope.
+- **Considered**: eigene Checker-Kopie in diesem Repo (abgelehnt —
+  Vendoring/dritte Kopie, kein PyYAML nötig); API-Referenz außerhalb
+  des Bundles lassen (abgelehnt — Referenz gehört zur Wissensbasis,
+  der Index verlinkt sie).
+- **Tradeoff**: `verified` bleibt bei der Migration bewusst weg
+  (Inhalt nicht neu geprüft, OKF §5.2/§5.3); im frischen Clone fehlt
+  `LOCAL.md`, der Index-Link auf es löst dort nicht auf (folgt aus dem
+  gitignore-Sonderfall, dokumentiert in CONVENTIONS „Wissensbundle
+  (OKF)“).
 
 
 

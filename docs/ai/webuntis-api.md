@@ -1,3 +1,15 @@
+---
+type: Reference
+title: WebUntis API reference
+description: Authoritative reference for the reverse-engineered WebUntis endpoints used by webuntis-cli.
+tags: [webuntis, api, referenz]
+generated: { by: opencode/knowledge-persistence, at: 2026-11-26T17:27:57Z }
+status: stable
+sources:
+  - id: cdp-recordings
+    resource: recordings/
+    title: CDP-Recorder-Mitschnitte (recordings/*.jsonl, gitignored)
+---
 # WebUntis API reference
 
 Endpoints discovered or confirmed via CDP-Recorder for

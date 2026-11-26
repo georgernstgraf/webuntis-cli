@@ -81,7 +81,13 @@ are allowed; person names and person ids are not.
 
 ## Knowledge Bootstrap
 
+`docs/ai/` is an OKF v0.2 knowledge bundle (YAML frontmatter envelope on
+every concept file; reserved files `index.md`/`log.md`; checked by
+`tests/test_docs_okf.py` via the Skill-Checker). Legacy files without
+frontmatter are tolerated but migrate the next time they are touched.
+
 Before starting any task, read the following files in order:
+0. `docs/ai/index.md` — bundle entry point ← **start here**
 1. `docs/ai/HANDOFF.md` — read first, act on it
 2. `docs/ai/CONVENTIONS.md`
 3. `docs/ai/DECISIONS.md`
